@@ -213,6 +213,11 @@ function setupUI() {
   const lyricNextEl = document.querySelector<HTMLElement>("#lyric-next");
   const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
+  const listToggleBtn = document.querySelector<HTMLButtonElement>("#list-toggle");
+  const playlistDrawerEl = document.querySelector<HTMLElement>("#playlist-drawer");
+  const playlistListEl = document.querySelector<HTMLElement>("#playlist-list");
+  const shuffleToggleBtn = document.querySelector<HTMLButtonElement>("#shuffle-toggle");
+  const drawerCloseBtn = document.querySelector<HTMLButtonElement>("#drawer-close");
   const sfxToggleBtn = document.querySelector<HTMLButtonElement>("#sfx-toggle");
   const pinToggleBtn = document.querySelector<HTMLButtonElement>("#pin-toggle");
   const phosphorToggleBtn = document.querySelector<HTMLButtonElement>("#phosphor-toggle");
@@ -453,6 +458,71 @@ function setupUI() {
     lyricsToggleBtn.classList.toggle("is-active", state.lyricsEnabled);
     lyricsToggleBtn.setAttribute("aria-pressed", String(state.lyricsEnabled));
     updateLyricsView(state.position, true);
+  });
+
+  function setDrawerOpen(open: boolean) {
+    if (!playlistDrawerEl) return;
+    playlistDrawerEl.hidden = !open;
+    listToggleBtn?.classList.toggle("is-active", open);
+    listToggleBtn?.setAttribute("aria-pressed", String(open));
+  }
+
+  async function loadPlaylists() {
+    if (!playlistListEl) return;
+    playlistListEl.innerHTML = '<div class="playlist-empty">LOADING PLAYLISTS...</div>';
+    try {
+      const playlists = await invoke<string[]>("music_get_playlists");
+      if (!playlists || playlists.length === 0) {
+        playlistListEl.innerHTML = '<div class="playlist-empty">NO PLAYLISTS FOUND</div>';
+        return;
+      }
+      playlistListEl.innerHTML = "";
+      for (const name of playlists) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "playlist-item";
+        btn.textContent = name;
+        btn.title = name;
+        btn.addEventListener("click", () => {
+          playSwitchClick();
+          wakeFromStandby();
+          setDrawerOpen(false);
+          invoke("music_play_playlist", { name }).catch((err) =>
+            console.error("music_play_playlist failed:", err)
+          );
+        });
+        playlistListEl.appendChild(btn);
+      }
+    } catch (err) {
+      console.error("music_get_playlists failed:", err);
+      playlistListEl.innerHTML = '<div class="playlist-empty">MUSIC UNAVAILABLE</div>';
+    }
+  }
+
+  listToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    wakeFromStandby();
+    const isOpen = playlistDrawerEl ? !playlistDrawerEl.hidden : false;
+    const nextOpen = !isOpen;
+    setDrawerOpen(nextOpen);
+    if (nextOpen) {
+      void loadPlaylists();
+    }
+  });
+
+  drawerCloseBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    setDrawerOpen(false);
+  });
+
+  shuffleToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    invoke<boolean>("music_toggle_shuffle")
+      .then((enabled) => {
+        shuffleToggleBtn.classList.toggle("is-active", enabled);
+        shuffleToggleBtn.setAttribute("aria-pressed", String(enabled));
+      })
+      .catch((err) => console.error("music_toggle_shuffle failed:", err));
   });
 
   const appWindow = getCurrentWindow();

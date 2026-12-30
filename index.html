@@ -34,6 +34,7 @@
             <button type="button" class="mode-btn" data-mode="VU">VU</button>
           </div>
           <button type="button" class="lyr-btn is-active" id="lyrics-toggle" title="Toggle synced lyrics" aria-pressed="true">LYR</button>
+          <button type="button" class="list-btn" id="list-toggle" title="Toggle playlists" aria-pressed="false">LIST</button>
           <button type="button" class="sfx-btn" id="sfx-toggle" title="Toggle hardware click SFX" aria-pressed="false">SFX</button>
           <button type="button" class="pin-btn" id="pin-toggle" title="Pin window always on top" aria-pressed="false">PIN</button>
           <button type="button" class="phosphor-btn" id="phosphor-toggle" title="Cycle phosphor color preset">AMBER</button>
@@ -93,6 +94,17 @@
             </div>
             <span class="time-code" id="time-duration">00:00</span>
           </div>
+
+          <aside class="playlist-drawer" id="playlist-drawer" hidden aria-label="User playlists">
+            <div class="drawer-header">
+              <span class="drawer-title">USER PLAYLISTS</span>
+              <div class="drawer-actions">
+                <button type="button" class="shf-btn" id="shuffle-toggle" title="Toggle shuffle" aria-pressed="false">SHF</button>
+                <button type="button" class="drawer-close-btn" id="drawer-close" aria-label="Close playlists">×</button>
+              </div>
+            </div>
+            <div class="playlist-list" id="playlist-list" role="listbox"></div>
+          </aside>
         </section>
       </main>
 

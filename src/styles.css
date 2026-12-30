@@ -257,6 +257,7 @@ body {
 .transport-btn,
 .mode-btn,
 .lyr-btn,
+.list-btn,
 .sfx-btn,
 .pin-btn,
 .phosphor-btn,
@@ -307,6 +308,7 @@ body {
 }
 
 .lyr-btn,
+.list-btn,
 .sfx-btn,
 .pin-btn,
 .phosphor-btn,
@@ -322,6 +324,7 @@ body {
 }
 
 .lyr-btn.is-active,
+.list-btn.is-active,
 .sfx-btn.is-active,
 .pin-btn.is-active {
   background: var(--btn-active-bg);
@@ -342,6 +345,7 @@ body {
 .transport-btn:hover,
 .mode-btn:hover,
 .lyr-btn:hover,
+.list-btn:hover,
 .sfx-btn:hover,
 .pin-btn:hover,
 .phosphor-btn:hover,
@@ -716,6 +720,131 @@ body {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* Playlist Drawer inside recessed OLED screen */
+.playlist-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  background: var(--screen-bg);
+  border-radius: inherit;
+}
+
+.playlist-drawer[hidden] {
+  display: none;
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--led-dim);
+  flex-shrink: 0;
+}
+
+.drawer-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--led-primary);
+  text-shadow: 0 0 8px var(--led-dim);
+}
+
+.drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shf-btn,
+.drawer-close-btn {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--led-dim);
+  background: transparent;
+  color: var(--led-primary);
+  opacity: 0.72;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.shf-btn:hover,
+.drawer-close-btn:hover {
+  opacity: 1;
+}
+
+.shf-btn.is-active {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--led-primary);
+  text-shadow: 0 0 8px var(--led-glow);
+  box-shadow: 0 0 8px var(--led-dim);
+}
+
+.playlist-list {
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 4px;
+}
+
+.playlist-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.playlist-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.playlist-list::-webkit-scrollbar-thumb {
+  background: var(--led-dim);
+  border-radius: 2px;
+}
+
+.playlist-item {
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--led-primary);
+  opacity: 0.78;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.12s ease, background 0.12s ease, text-shadow 0.12s ease;
+}
+
+.playlist-item:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.05);
+  text-shadow: 0 0 8px var(--led-glow);
+}
+
+.playlist-empty {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--led-primary);
+  opacity: 0.55;
+  padding: 12px 4px;
 }
 
 .oled-header,

@@ -581,6 +581,82 @@ fn music_seek(app: tauri::AppHandle, position: f64) -> Result<(), String> {
     Ok(())
 }
 
+const PLAYLISTS_SCRIPT: &str = r#"
+set sep to character id 30
+if application "Music" is not running then
+    return ""
+end if
+tell application "Music"
+    set namesList to name of every user playlist
+    set outText to ""
+    repeat with n in namesList
+        if outText is not "" then
+            set outText to outText & sep
+        end if
+        set outText to outText & (n as string)
+    end repeat
+    return outText
+end tell
+"#;
+
+#[tauri::command]
+fn music_get_playlists() -> Result<Vec<String>, String> {
+    let output = Command::new("osascript")
+        .arg("-e")
+        .arg(PLAYLISTS_SCRIPT)
+        .output()
+        .map_err(|e| format!("failed to run osascript: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(stderr.trim().to_string());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let trimmed = stdout.trim_end_matches(&['\r', '\n'][..]);
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let playlists = trimmed
+        .split('\x1e')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    Ok(playlists)
+}
+
+#[tauri::command]
+fn music_play_playlist(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!(r#"tell application "Music" to play user playlist "{escaped}""#);
+    run_music_script(&script)?;
+    let _ = app.emit("music-update", poll_apple_music());
+    Ok(())
+}
+
+#[tauri::command]
+fn music_toggle_shuffle() -> Result<bool, String> {
+    let output = Command::new("osascript")
+        .arg("-e")
+        .arg(
+            r#"tell application "Music"
+    set shuffle enabled to not shuffle enabled
+    return shuffle enabled as string
+end tell"#,
+        )
+        .output()
+        .map_err(|e| format!("failed to run osascript: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(stderr.trim().to_string());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(stdout.trim().eq_ignore_ascii_case("true"))
+}
+
 fn spawn_fft_loop() {
     thread::spawn(|| {
         let engine = audio_engine().clone();
@@ -807,7 +883,10 @@ pub fn run() {
             music_play_pause,
             music_next,
             music_prev,
-            music_seek
+            music_seek,
+            music_get_playlists,
+            music_play_playlist,
+            music_toggle_shuffle
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

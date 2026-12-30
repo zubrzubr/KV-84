@@ -1,8 +1,93 @@
+use rustfft::{num_complex::Complex, FftPlanner};
 use serde::Serialize;
+use std::f32::consts::PI;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
+use tauri::ipc::Channel;
 use tauri::Emitter;
+
+const FFT_SIZE: usize = 2048;
+const BAND_COUNT: usize = 32;
+const MIN_FREQ: f32 = 20.0;
+const MAX_FREQ: f32 = 16_000.0;
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn kv84_start_audio_capture();
+}
+
+struct RingState {
+    buf: Vec<f32>,
+    write_pos: usize,
+    sample_rate: f64,
+}
+
+struct AudioEngine {
+    ring: Mutex<RingState>,
+    capturing: AtomicBool,
+    permission_denied: AtomicBool,
+    channel: Mutex<Option<Channel<SpectrumPayload>>>,
+}
+
+impl AudioEngine {
+    fn new() -> Self {
+        Self {
+            ring: Mutex::new(RingState {
+                buf: vec![0.0; FFT_SIZE],
+                write_pos: 0,
+                sample_rate: 48_000.0,
+            }),
+            capturing: AtomicBool::new(false),
+            permission_denied: AtomicBool::new(false),
+            channel: Mutex::new(None),
+        }
+    }
+}
+
+static AUDIO_ENGINE: OnceLock<Arc<AudioEngine>> = OnceLock::new();
+
+fn audio_engine() -> &'static Arc<AudioEngine> {
+    AUDIO_ENGINE.get_or_init(|| Arc::new(AudioEngine::new()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kv84_on_audio_samples(ptr: *const f32, len: i32, sample_rate: f64) {
+    if ptr.is_null() || len <= 0 {
+        return;
+    }
+    let samples = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    let engine = audio_engine();
+    if let Ok(mut guard) = engine.ring.lock() {
+        if sample_rate.is_finite() && sample_rate > 8_000.0 {
+            guard.sample_rate = sample_rate;
+        }
+        let mut pos = guard.write_pos;
+        for &s in samples {
+            guard.buf[pos] = if s.is_finite() { s } else { 0.0 };
+            pos = (pos + 1) % FFT_SIZE;
+        }
+        guard.write_pos = pos;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kv84_on_capture_status(status: i32) {
+    let engine = audio_engine();
+    let active = status == 1;
+    engine.capturing.store(active, Ordering::Relaxed);
+    engine.permission_denied.store(!active, Ordering::Relaxed);
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SpectrumPayload {
+    active: bool,
+    permission_denied: bool,
+    bands: [f32; BAND_COUNT],
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,10 +199,150 @@ fn poll_apple_music() -> MusicUpdate {
     }
 }
 
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+fn run_music_script(script: &str) -> Result<(), String> {
+    let output = Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .map_err(|e| format!("failed to run osascript: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(stderr.trim().to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+#[tauri::command]
+fn start_spectrum_stream(channel: Channel<SpectrumPayload>) {
+    let engine = audio_engine();
+    if let Ok(mut guard) = engine.channel.lock() {
+        *guard = Some(channel);
+    }
+}
+
+#[tauri::command]
+fn music_play_pause(app: tauri::AppHandle) -> Result<(), String> {
+    run_music_script(r#"tell application "Music" to playpause"#)?;
+    let _ = app.emit("music-update", poll_apple_music());
+    Ok(())
+}
+
+#[tauri::command]
+fn music_next(app: tauri::AppHandle) -> Result<(), String> {
+    run_music_script(r#"tell application "Music" to next track"#)?;
+    let _ = app.emit("music-update", poll_apple_music());
+    Ok(())
+}
+
+#[tauri::command]
+fn music_prev(app: tauri::AppHandle) -> Result<(), String> {
+    run_music_script(r#"tell application "Music" to previous track"#)?;
+    let _ = app.emit("music-update", poll_apple_music());
+    Ok(())
+}
+
+#[tauri::command]
+fn music_seek(app: tauri::AppHandle, position: f64) -> Result<(), String> {
+    let clamped = if position.is_finite() && position >= 0.0 {
+        position
+    } else {
+        0.0
+    };
+    let script = format!(r#"tell application "Music" to set player position to {clamped:.2}"#);
+    run_music_script(&script)?;
+    let _ = app.emit("music-update", poll_apple_music());
+    Ok(())
+}
+
+fn spawn_fft_loop() {
+    thread::spawn(|| {
+        let engine = audio_engine().clone();
+        let mut planner = FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(FFT_SIZE);
+
+        let hann: Vec<f32> = (0..FFT_SIZE)
+            .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / (FFT_SIZE - 1) as f32).cos()))
+            .collect();
+
+        let mut fft_buf = vec![Complex::new(0.0f32, 0.0f32); FFT_SIZE];
+        let mut smoothed = [0.0f32; BAND_COUNT];
+        let half_bins = FFT_SIZE / 2;
+
+        loop {
+            let active = engine.capturing.load(Ordering::Relaxed);
+            let permission_denied = engine.permission_denied.load(Ordering::Relaxed);
+
+            if active {
+                let sample_rate = if let Ok(guard) = engine.ring.lock() {
+                    let pos = guard.write_pos;
+                    for i in 0..FFT_SIZE {
+                        let sample = guard.buf[(pos + i) % FFT_SIZE];
+                        fft_buf[i] = Complex::new(sample * hann[i], 0.0);
+                    }
+                    guard.sample_rate as f32
+                } else {
+                    48_000.0
+                };
+
+                fft.process(&mut fft_buf);
+
+                let bin_hz = sample_rate / FFT_SIZE as f32;
+                let norm_scale = FFT_SIZE as f32 * 0.5;
+
+                for b in 0..BAND_COUNT {
+                    let t0 = b as f32 / BAND_COUNT as f32;
+                    let t1 = (b + 1) as f32 / BAND_COUNT as f32;
+                    let f_low = MIN_FREQ * (MAX_FREQ / MIN_FREQ).powf(t0);
+                    let f_high = MIN_FREQ * (MAX_FREQ / MIN_FREQ).powf(t1);
+
+                    let bin_low = ((f_low / bin_hz).floor() as usize).clamp(1, half_bins - 1);
+                    let bin_high = ((f_high / bin_hz).ceil() as usize).clamp(bin_low, half_bins - 1);
+
+                    let mut peak_mag = 0.0f32;
+                    for idx in bin_low..=bin_high {
+                        let mag = fft_buf[idx].norm() / norm_scale;
+                        if mag > peak_mag {
+                            peak_mag = mag;
+                        }
+                    }
+
+                    let db = 20.0 * (peak_mag + 1e-6).log10();
+                    let target = ((db + 65.0) / 53.0).clamp(0.0, 1.0);
+
+                    if target > smoothed[b] {
+                        smoothed[b] += (target - smoothed[b]) * 0.65;
+                    } else {
+                        smoothed[b] += (target - smoothed[b]) * 0.16;
+                    }
+                }
+            } else {
+                for b in 0..BAND_COUNT {
+                    smoothed[b] *= 0.85;
+                    if smoothed[b] < 0.002 {
+                        smoothed[b] = 0.0;
+                    }
+                }
+            }
+
+            if let Ok(guard) = engine.channel.lock() {
+                if let Some(ch) = guard.as_ref() {
+                    let _ = ch.send(SpectrumPayload {
+                        active,
+                        permission_denied,
+                        bands: smoothed,
+                    });
+                }
+            }
+
+            thread::sleep(Duration::from_millis(16));
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -125,6 +350,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            unsafe {
+                kv84_start_audio_capture();
+            }
+
+            spawn_fft_loop();
+
             let app_handle = app.handle().clone();
             thread::spawn(move || loop {
                 let payload = poll_apple_music();
@@ -135,7 +367,14 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            start_spectrum_stream,
+            music_play_pause,
+            music_next,
+            music_prev,
+            music_seek
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

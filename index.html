@@ -22,6 +22,11 @@
         </div>
 
         <div class="controls">
+          <div class="transport-group" role="group" aria-label="Playback controls">
+            <button type="button" class="transport-btn" id="prev-btn" title="Previous track" aria-label="Previous track">|&lt;</button>
+            <button type="button" class="transport-btn" id="play-pause-btn" title="Play / Pause" aria-label="Play or pause">▶</button>
+            <button type="button" class="transport-btn" id="next-btn" title="Next track" aria-label="Next track">&gt;|</button>
+          </div>
           <div class="mode-group" role="group" aria-label="Visualizer mode">
             <button type="button" class="mode-btn is-active" data-mode="BARS">BARS</button>
             <button type="button" class="mode-btn" data-mode="WAVE">WAVE</button>
@@ -40,7 +45,10 @@
               <div class="track-title" id="track-title">NO SIGNAL</div>
               <div class="track-artist" id="track-artist">APPLE MUSIC STANDBY</div>
             </div>
-            <div class="state-badge" id="player-state">STOPPED</div>
+            <div class="state-badges">
+              <div class="perm-badge" id="perm-badge" hidden title="Grant Screen Recording permission in System Settings → Privacy & Security → Screen Recording for live audio FFT">NO REC</div>
+              <div class="state-badge" id="player-state">STOPPED</div>
+            </div>
           </div>
 
           <div class="canvas-wrap">

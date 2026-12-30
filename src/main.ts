@@ -1,3 +1,4 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -13,6 +14,12 @@ interface MusicUpdate {
   playerState: string;
 }
 
+interface SpectrumPayload {
+  active: boolean;
+  permissionDenied: boolean;
+  bands: number[];
+}
+
 const BAR_COUNT = 32;
 const DOT_ROWS = 8;
 
@@ -23,6 +30,9 @@ const state = {
   position: 0,
   lastUpdateMs: performance.now(),
   amplitude: 0,
+  liveAudioActive: false,
+  isScrubbing: false,
+  liveBins: new Float32Array(BAR_COUNT),
   bins: new Float32Array(BAR_COUNT),
   peaks: new Float32Array(BAR_COUNT),
   peakHoldTimers: new Float32Array(BAR_COUNT),
@@ -49,14 +59,30 @@ function setupUI() {
   const trackTitleEl = document.querySelector<HTMLElement>("#track-title");
   const trackArtistEl = document.querySelector<HTMLElement>("#track-artist");
   const playerStateEl = document.querySelector<HTMLElement>("#player-state");
+  const permBadgeEl = document.querySelector<HTMLElement>("#perm-badge");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
   const progressTrackEl = document.querySelector<HTMLElement>("#progress-track");
   const progressFillEl = document.querySelector<HTMLElement>("#progress-fill");
+  const prevBtn = document.querySelector<HTMLButtonElement>("#prev-btn");
+  const playPauseBtn = document.querySelector<HTMLButtonElement>("#play-pause-btn");
+  const nextBtn = document.querySelector<HTMLButtonElement>("#next-btn");
   const modeButtons = document.querySelectorAll<HTMLButtonElement>(".mode-btn");
   const themeToggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   const closeBtn = document.querySelector<HTMLButtonElement>("#close-btn");
   const canvas = document.querySelector<HTMLCanvasElement>("#visualizer-canvas");
+
+  prevBtn?.addEventListener("click", () => {
+    invoke("music_prev").catch((err) => console.error("music_prev failed:", err));
+  });
+
+  playPauseBtn?.addEventListener("click", () => {
+    invoke("music_play_pause").catch((err) => console.error("music_play_pause failed:", err));
+  });
+
+  nextBtn?.addEventListener("click", () => {
+    invoke("music_next").catch((err) => console.error("music_next failed:", err));
+  });
 
   modeButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -87,12 +113,52 @@ function setupUI() {
     if (progressTrackEl) progressTrackEl.setAttribute("aria-valuenow", String(Math.round(pct)));
   }
 
+  function scrubPositionFromEvent(clientX: number): number {
+    if (!progressTrackEl || state.duration <= 0) return 0;
+    const rect = progressTrackEl.getBoundingClientRect();
+    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
+    return ratio * state.duration;
+  }
+
+  progressTrackEl?.addEventListener("pointerdown", (e) => {
+    if (state.duration <= 0) return;
+    state.isScrubbing = true;
+    progressTrackEl.classList.add("is-scrubbing");
+    progressTrackEl.setPointerCapture(e.pointerId);
+    renderProgress(scrubPositionFromEvent(e.clientX), state.duration);
+  });
+
+  progressTrackEl?.addEventListener("pointermove", (e) => {
+    if (!state.isScrubbing) return;
+    renderProgress(scrubPositionFromEvent(e.clientX), state.duration);
+  });
+
+  progressTrackEl?.addEventListener("pointerup", (e) => {
+    if (!state.isScrubbing) return;
+    state.isScrubbing = false;
+    progressTrackEl.classList.remove("is-scrubbing");
+    const targetPos = scrubPositionFromEvent(e.clientX);
+    state.position = targetPos;
+    state.lastUpdateMs = performance.now();
+    renderProgress(targetPos, state.duration);
+    invoke("music_seek", { position: targetPos }).catch((err) =>
+      console.error("music_seek failed:", err)
+    );
+  });
+
+  progressTrackEl?.addEventListener("pointercancel", () => {
+    state.isScrubbing = false;
+    progressTrackEl.classList.remove("is-scrubbing");
+  });
+
   function applyMusicUpdate(payload: MusicUpdate) {
     const nextState = normalizeState(payload.playerState);
     state.playerState = nextState;
     state.duration = payload.duration > 0 ? payload.duration : 0;
-    state.position = payload.position >= 0 ? payload.position : 0;
-    state.lastUpdateMs = performance.now();
+    if (!state.isScrubbing) {
+      state.position = payload.position >= 0 ? payload.position : 0;
+      state.lastUpdateMs = performance.now();
+    }
 
     const hasTrack = nextState !== "stopped" && payload.trackName.length > 0;
     if (trackTitleEl) {
@@ -106,18 +172,40 @@ function setupUI() {
     if (playerStateEl) {
       playerStateEl.textContent = nextState.toUpperCase();
     }
+    if (playPauseBtn) {
+      playPauseBtn.textContent = nextState === "playing" ? "❚❚" : "▶";
+    }
     if (statusLed) {
       statusLed.classList.toggle("is-playing", nextState === "playing");
       statusLed.classList.toggle("is-paused", nextState === "paused");
     }
 
-    renderProgress(state.position, state.duration);
+    if (!state.isScrubbing) {
+      renderProgress(state.position, state.duration);
+    }
   }
 
   listen<MusicUpdate>("music-update", (event) => {
     applyMusicUpdate(event.payload);
   }).catch((err) => {
     console.error("Failed to listen for music-update:", err);
+  });
+
+  const spectrumChannel = new Channel<SpectrumPayload>();
+  spectrumChannel.onmessage = (payload) => {
+    state.liveAudioActive = payload.active;
+    if (permBadgeEl) {
+      permBadgeEl.hidden = !payload.permissionDenied;
+    }
+    if (payload.active && Array.isArray(payload.bands)) {
+      const len = Math.min(BAR_COUNT, payload.bands.length);
+      for (let i = 0; i < len; i++) {
+        state.liveBins[i] = payload.bands[i];
+      }
+    }
+  };
+  invoke("start_spectrum_stream", { channel: spectrumChannel }).catch((err) => {
+    console.error("Failed to start spectrum stream:", err);
   });
 
   if (!canvas) return;
@@ -142,30 +230,36 @@ function setupUI() {
     const dt = Math.min((now - lastFrame) / 1000, 0.05);
     lastFrame = now;
 
-    if (state.playerState === "playing" && state.duration > 0) {
+    if (!state.isScrubbing && state.playerState === "playing" && state.duration > 0) {
       const elapsedSinceUpdate = (now - state.lastUpdateMs) / 1000;
       renderProgress(state.position + elapsedSinceUpdate, state.duration);
     }
 
-    // Smoothly fade spectrum up when playing, dampen down when paused/stopped
-    const targetAmp = state.playerState === "playing" ? 1 : 0;
-    const ampRate = state.playerState === "playing" ? 7 : 3.5;
+    const isPlaying = state.playerState === "playing";
+    const targetAmp = isPlaying ? 1 : 0;
+    const ampRate = isPlaying ? 7 : 3.5;
     state.amplitude += (targetAmp - state.amplitude) * Math.min(1, dt * ampRate);
     if (state.amplitude < 0.002 && targetAmp === 0) {
       state.amplitude = 0;
     }
 
-    state.phase += dt * (state.playerState === "playing" ? 3.2 : 0.6);
+    state.phase += dt * (isPlaying ? 3.2 : 0.6);
 
     for (let i = 0; i < BAR_COUNT; i++) {
-      const norm = i / (BAR_COUNT - 1);
-      const waveA = Math.sin(state.phase * 1.9 + i * 0.45) * 0.5 + 0.5;
-      const waveB = Math.cos(state.phase * 1.1 - i * 0.28) * 0.5 + 0.5;
-      const envelope = 1 - Math.abs(norm - 0.42) * 0.45;
-      const targetBin = (0.18 + 0.78 * waveA * waveB) * envelope * state.amplitude;
-      state.bins[i] += (targetBin - state.bins[i]) * Math.min(1, dt * 10);
+      if (state.liveAudioActive) {
+        // Use live FFT bands (already attack/decay smoothed in Rust), damped when paused/stopped
+        const target = isPlaying ? state.liveBins[i] : state.liveBins[i] * state.amplitude;
+        state.bins[i] += (target - state.bins[i]) * Math.min(1, dt * 24);
+      } else {
+        // Graceful fallback to idle/dampened mock spectrum when Screen Recording permission is missing
+        const norm = i / (BAR_COUNT - 1);
+        const waveA = Math.sin(state.phase * 1.9 + i * 0.45) * 0.5 + 0.5;
+        const waveB = Math.cos(state.phase * 1.1 - i * 0.28) * 0.5 + 0.5;
+        const envelope = 1 - Math.abs(norm - 0.42) * 0.45;
+        const targetBin = (0.18 + 0.78 * waveA * waveB) * envelope * state.amplitude;
+        state.bins[i] += (targetBin - state.bins[i]) * Math.min(1, dt * 10);
+      }
 
-      // Peak-hold tracking: linger briefly, then fall slower than the bars
       if (state.bins[i] >= state.peaks[i]) {
         state.peaks[i] = state.bins[i];
         state.peakHoldTimers[i] = 0.35;
@@ -208,7 +302,6 @@ function setupUI() {
           ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, val * 1.4);
           ctx.fillRect(x, y, barW, barH);
 
-          // Classic peak-hold cap
           const peakVal = state.peaks[i];
           if (peakVal > 0.03) {
             const peakY = Math.max(0, h - peakVal * (h - 6) - 3);
@@ -234,7 +327,7 @@ function setupUI() {
         ctx.strokeStyle = vfdGrad;
         ctx.lineWidth = 2;
         ctx.shadowColor = glowColor;
-        ctx.shadowBlur = state.amplitude > 0.04 ? 10 : 0;
+        ctx.shadowBlur = state.amplitude > 0.04 || state.liveAudioActive ? 10 : 0;
         ctx.stroke();
         ctx.shadowBlur = 0;
       } else {

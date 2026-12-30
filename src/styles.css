@@ -195,6 +195,7 @@ body {
   gap: 8px;
 }
 
+.transport-group,
 .mode-group {
   display: flex;
   border: 1px solid var(--btn-border);
@@ -202,6 +203,7 @@ body {
   overflow: hidden;
 }
 
+.transport-btn,
 .mode-btn,
 .theme-btn,
 .close-btn {
@@ -213,7 +215,23 @@ body {
   background: var(--btn-bg);
   border: none;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.08s ease;
+}
+
+.transport-btn {
+  padding: 4px 7px;
+  border-right: 1px solid var(--btn-border);
+  min-width: 24px;
+}
+
+.transport-btn:last-child {
+  border-right: none;
+}
+
+.transport-btn:active {
+  background: var(--btn-active-bg);
+  color: var(--btn-active-text);
+  transform: translateY(0.5px);
 }
 
 .mode-btn {
@@ -247,6 +265,7 @@ body {
   border-radius: 5px;
 }
 
+.transport-btn:hover,
 .mode-btn:hover,
 .theme-btn:hover,
 .close-btn:hover {
@@ -361,6 +380,24 @@ body {
   text-overflow: ellipsis;
 }
 
+.state-badges {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.perm-badge {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 3px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 77, 28, 0.35);
+  color: var(--led-hot);
+  opacity: 0.85;
+}
+
 .state-badge {
   flex-shrink: 0;
   font-size: 9px;
@@ -413,17 +450,36 @@ body {
 
 .progress-track {
   flex: 1;
-  height: 4px;
+  height: 6px;
+  padding: 1px 0;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+
+.progress-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1px;
+  bottom: 1px;
   border-radius: 2px;
   background: rgba(255, 159, 28, 0.14);
-  overflow: hidden;
 }
 
 .progress-fill {
+  position: relative;
   width: 0%;
   height: 100%;
   border-radius: 2px;
   background: linear-gradient(90deg, var(--led-secondary), var(--led-primary));
   box-shadow: 0 0 9px var(--led-glow);
-  transition: width 0.35s linear;
+  transition: width 0.2s linear;
+  pointer-events: none;
+}
+
+.progress-track.is-scrubbing .progress-fill {
+  transition: none;
 }

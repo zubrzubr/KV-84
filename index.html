@@ -9,7 +9,7 @@
   </head>
 
   <body>
-    <div class="chassis" data-theme="dark">
+    <div class="chassis" data-theme="dark" data-phosphor="amber">
       <span class="screw screw-tl" aria-hidden="true"></span>
       <span class="screw screw-tr" aria-hidden="true"></span>
       <span class="screw screw-bl" aria-hidden="true"></span>
@@ -31,8 +31,10 @@
             <button type="button" class="mode-btn is-active" data-mode="BARS">BARS</button>
             <button type="button" class="mode-btn" data-mode="WAVE">WAVE</button>
             <button type="button" class="mode-btn" data-mode="DOTS">DOTS</button>
+            <button type="button" class="mode-btn" data-mode="VU">VU</button>
           </div>
           <button type="button" class="lyr-btn is-active" id="lyrics-toggle" title="Toggle synced lyrics" aria-pressed="true">LYR</button>
+          <button type="button" class="phosphor-btn" id="phosphor-toggle" title="Cycle phosphor color preset">AMBER</button>
           <button type="button" class="theme-btn" id="theme-toggle" title="Toggle theme">OP-1</button>
           <button type="button" class="close-btn" id="close-btn" aria-label="Close">×</button>
         </div>
@@ -42,11 +44,21 @@
         <section class="oled-screen" aria-live="polite">
           <div class="glass-overlay" aria-hidden="true"></div>
           <div class="oled-header">
-            <div class="track-meta">
-              <div class="track-title" id="track-title">NO SIGNAL</div>
-              <div class="track-artist" id="track-artist">APPLE MUSIC STANDBY</div>
+            <div class="header-left">
+              <div class="artwork-frame">
+                <canvas id="artwork-canvas" width="40" height="40" aria-label="Album artwork"></canvas>
+              </div>
+              <div class="track-meta">
+                <div class="track-title" id="track-title">NO SIGNAL</div>
+                <div class="track-artist" id="track-artist">APPLE MUSIC STANDBY</div>
+              </div>
             </div>
             <div class="state-badges">
+              <div class="db-readout" id="db-readout">L:-- R:--</div>
+              <div class="clip-badge" title="Peak / Clipping indicator">
+                <span class="clip-dot" id="clip-dot" aria-hidden="true"></span>
+                <span>CLIP</span>
+              </div>
               <div class="perm-badge" id="perm-badge" hidden title="Grant Screen Recording permission in System Settings → Privacy & Security → Screen Recording for live audio FFT">NO REC</div>
               <div class="lyrics-badge" id="no-lyrics-badge" hidden>NO LYRICS</div>
               <div class="state-badge" id="player-state">STOPPED</div>

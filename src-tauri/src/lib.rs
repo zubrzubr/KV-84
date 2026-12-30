@@ -98,6 +98,13 @@ struct LyricsUpdate {
     plain_lyrics: Option<String>,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtworkUpdate {
+    track_key: String,
+    data_url: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LrcLibResponse {
@@ -106,10 +113,15 @@ struct LrcLibResponse {
 }
 
 static LYRICS_CACHE: OnceLock<Mutex<HashMap<String, LyricsUpdate>>> = OnceLock::new();
+static ARTWORK_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 static CURRENT_TRACK_KEY: OnceLock<Mutex<String>> = OnceLock::new();
 
 fn lyrics_cache() -> &'static Mutex<HashMap<String, LyricsUpdate>> {
     LYRICS_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn artwork_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
+    ARTWORK_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn current_track_key() -> &'static Mutex<String> {
@@ -168,6 +180,124 @@ fn url_encode(input: &str) -> String {
     out
 }
 
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        out.push(TABLE[(b0 >> 2) & 0x3F] as char);
+        out.push(TABLE[((b0 << 4) | (b1 >> 4)) & 0x3F] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((b1 << 2) | (b2 >> 6)) & 0x3F] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[b2 & 0x3F] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+const ARTWORK_SCRIPT: &str = r#"
+if application "Music" is not running then
+    return "NONE"
+end if
+tell application "Music"
+    try
+        if (count of artworks of current track) > 0 then
+            set artData to raw data of artwork 1 of current track
+            set outFile to open for access POSIX file "/tmp/kv84-artwork.dat" with write permission
+            set eof of outFile to 0
+            write artData to outFile
+            close access outFile
+            return "OK"
+        end if
+    on error
+        try
+            close access POSIX file "/tmp/kv84-artwork.dat"
+        end try
+    end try
+end tell
+return "NONE"
+"#;
+
+fn extract_artwork_data_url() -> Option<String> {
+    let output = Command::new("osascript")
+        .arg("-e")
+        .arg(ARTWORK_SCRIPT)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if stdout.trim() != "OK" {
+        return None;
+    }
+    let bytes = std::fs::read("/tmp/kv84-artwork.dat").ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let mime = if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
+    Some(format!("data:{mime};base64,{}", base64_encode(&bytes)))
+}
+
+fn spawn_artwork_fetch(app: &tauri::AppHandle, track_key: String) {
+    if track_key.is_empty() {
+        let _ = app.emit(
+            "artwork-update",
+            ArtworkUpdate {
+                track_key: String::new(),
+                data_url: None,
+            },
+        );
+        return;
+    }
+
+    if let Ok(cache) = artwork_cache().lock() {
+        if let Some(cached) = cache.get(&track_key) {
+            let _ = app.emit(
+                "artwork-update",
+                ArtworkUpdate {
+                    track_key,
+                    data_url: cached.clone(),
+                },
+            );
+            return;
+        }
+    }
+
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        let data_url = extract_artwork_data_url();
+        if let Ok(mut cache) = artwork_cache().lock() {
+            cache.insert(track_key.clone(), data_url.clone());
+        }
+        let still_current = current_track_key()
+            .lock()
+            .map(|g| *g == track_key)
+            .unwrap_or(false);
+        if still_current {
+            let _ = app_handle.emit(
+                "artwork-update",
+                ArtworkUpdate {
+                    track_key,
+                    data_url,
+                },
+            );
+        }
+    });
+}
+
 fn handle_track_lyrics(app: &tauri::AppHandle, music: &MusicUpdate) {
     let track_key = if music.player_state == "stopped" || music.track_name.is_empty() {
         String::new()
@@ -189,6 +319,8 @@ fn handle_track_lyrics(app: &tauri::AppHandle, music: &MusicUpdate) {
     if !changed {
         return;
     }
+
+    spawn_artwork_fetch(app, track_key.clone());
 
     if track_key.is_empty() {
         let _ = app.emit(

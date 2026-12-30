@@ -2,8 +2,88 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-type VisualizerMode = "BARS" | "WAVE" | "DOTS";
+type VisualizerMode = "BARS" | "WAVE" | "DOTS" | "VU";
 type PlayerState = "playing" | "paused" | "stopped";
+type PhosphorPresetKey = "amber" | "green" | "blue" | "mono";
+
+interface PhosphorPalette {
+  key: PhosphorPresetKey;
+  label: string;
+  primary: string;
+  mid: string;
+  secondary: string;
+  hot: string;
+  rgb: [number, number, number];
+  bulbInner: string;
+  bulbOuter: string;
+}
+
+const PHOSPHOR_ORDER: PhosphorPresetKey[] = ["amber", "green", "blue", "mono"];
+const PHOSPHORS: Record<PhosphorPresetKey, PhosphorPalette> = {
+  amber: {
+    key: "amber",
+    label: "AMBER",
+    primary: "#ffaa2b",
+    mid: "#ffba42",
+    secondary: "#c85a00",
+    hot: "#ff4d1c",
+    rgb: [255, 170, 43],
+    bulbInner: "rgba(255, 175, 65, 0.16)",
+    bulbOuter: "rgba(25, 14, 4, 0.85)",
+  },
+  green: {
+    key: "green",
+    label: "P31",
+    primary: "#39ff14",
+    mid: "#39ff14",
+    secondary: "#008f2e",
+    hot: "#ff4d1c",
+    rgb: [57, 255, 20],
+    bulbInner: "rgba(57, 255, 20, 0.14)",
+    bulbOuter: "rgba(4, 18, 8, 0.88)",
+  },
+  blue: {
+    key: "blue",
+    label: "ICE",
+    primary: "#00e5ff",
+    mid: "#66f0ff",
+    secondary: "#0077aa",
+    hot: "#ff4d1c",
+    rgb: [0, 229, 255],
+    bulbInner: "rgba(0, 229, 255, 0.14)",
+    bulbOuter: "rgba(4, 15, 20, 0.88)",
+  },
+  mono: {
+    key: "mono",
+    label: "MONO",
+    primary: "#fafafa",
+    mid: "#e4e4e7",
+    secondary: "#71717a",
+    hot: "#ff4d1c",
+    rgb: [250, 250, 250],
+    bulbInner: "rgba(250, 250, 250, 0.12)",
+    bulbOuter: "rgba(12, 12, 14, 0.9)",
+  },
+};
+
+const BAYER_4X4 = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
+
+const VU_TICKS: { label: string; norm: number; red?: boolean }[] = [
+  { label: "-20", norm: 0.0 },
+  { label: "-10", norm: 0.2 },
+  { label: "-7", norm: 0.34 },
+  { label: "-5", norm: 0.48 },
+  { label: "-3", norm: 0.61 },
+  { label: "0", norm: 0.76 },
+  { label: "+1", norm: 0.84, red: true },
+  { label: "+2", norm: 0.92, red: true },
+  { label: "+3", norm: 1.0, red: true },
+];
 
 interface MusicUpdate {
   trackName: string;
@@ -31,10 +111,16 @@ interface LyricsUpdate {
   plainLyrics: string | null;
 }
 
+interface ArtworkUpdate {
+  trackKey: string;
+  dataUrl: string | null;
+}
+
 const BAR_COUNT = 32;
 
 const state = {
   mode: "BARS" as VisualizerMode,
+  phosphor: "amber" as PhosphorPresetKey,
   playerState: "stopped" as PlayerState,
   duration: 0,
   position: 0,
@@ -50,6 +136,9 @@ const state = {
   peaks: new Float32Array(BAR_COUNT),
   peakHoldTimers: new Float32Array(BAR_COUNT),
   phase: 0,
+  vuLeft: { pos: 0, vel: 0 },
+  vuRight: { pos: 0, vel: 0 },
+  artworkImg: null as HTMLImageElement | null,
 };
 
 function formatTime(seconds: number): string {
@@ -66,12 +155,29 @@ function normalizeState(raw: string): PlayerState {
   return "stopped";
 }
 
+function formatDb(level: number): string {
+  if (level <= 0.012) return "-∞";
+  const db = Math.min(3.0, Math.max(-36.0, 20 * Math.log10(level / 0.76)));
+  const sign = db >= 0 ? "+" : "";
+  return `${sign}${db.toFixed(1)}`;
+}
+
+function stepSpringNeedle(needle: { pos: number; vel: number }, target: number, dt: number) {
+  const stiffness = 195;
+  const damping = 16;
+  const accel = stiffness * (target - needle.pos) - damping * needle.vel;
+  needle.vel += accel * dt;
+  needle.pos = Math.min(1.06, Math.max(0, needle.pos + needle.vel * dt));
+}
+
 function setupUI() {
   const chassis = document.querySelector<HTMLElement>(".chassis");
   const statusLed = document.querySelector<HTMLElement>("#status-led");
   const trackTitleEl = document.querySelector<HTMLElement>("#track-title");
   const trackArtistEl = document.querySelector<HTMLElement>("#track-artist");
   const playerStateEl = document.querySelector<HTMLElement>("#player-state");
+  const dbReadoutEl = document.querySelector<HTMLElement>("#db-readout");
+  const clipDotEl = document.querySelector<HTMLElement>("#clip-dot");
   const permBadgeEl = document.querySelector<HTMLElement>("#perm-badge");
   const noLyricsBadgeEl = document.querySelector<HTMLElement>("#no-lyrics-badge");
   const lyricsBarEl = document.querySelector<HTMLElement>("#lyrics-bar");
@@ -80,6 +186,7 @@ function setupUI() {
   const lyricNextEl = document.querySelector<HTMLElement>("#lyric-next");
   const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
+  const phosphorToggleBtn = document.querySelector<HTMLButtonElement>("#phosphor-toggle");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
   const progressTrackEl = document.querySelector<HTMLElement>("#progress-track");
@@ -90,8 +197,71 @@ function setupUI() {
   const modeButtons = document.querySelectorAll<HTMLButtonElement>(".mode-btn");
   const themeToggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   const closeBtn = document.querySelector<HTMLButtonElement>("#close-btn");
+  const artworkCanvas = document.querySelector<HTMLCanvasElement>("#artwork-canvas");
   const canvasWrap = document.querySelector<HTMLElement>(".canvas-wrap");
   const canvas = document.querySelector<HTMLCanvasElement>("#visualizer-canvas");
+
+  // Offscreen 40x40 canvas for 1-bit Bayer dithering
+  const artScratch = document.createElement("canvas");
+  artScratch.width = 40;
+  artScratch.height = 40;
+  const artScratchCtx = artScratch.getContext("2d", { willReadFrequently: true });
+  const artworkCtx = artworkCanvas?.getContext("2d");
+
+  function drawCassetteFallback(c: CanvasRenderingContext2D) {
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, 40, 40);
+    c.strokeStyle = "#d8d8d8";
+    c.lineWidth = 2;
+    c.strokeRect(5, 9, 30, 22);
+    c.fillStyle = "#b0b0b0";
+    c.fillRect(9, 13, 22, 9);
+    c.fillStyle = "#000";
+    c.beginPath();
+    c.arc(14, 17.5, 2.5, 0, Math.PI * 2);
+    c.arc(26, 17.5, 2.5, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#d8d8d8";
+    c.fillRect(11, 26, 18, 4);
+  }
+
+  function renderDitheredArtwork() {
+    if (!artworkCanvas || !artworkCtx || !artScratchCtx) return;
+    const w = 40;
+    const h = 40;
+    artScratchCtx.clearRect(0, 0, w, h);
+
+    if (state.artworkImg) {
+      const img = state.artworkImg;
+      const side = Math.min(img.naturalWidth || w, img.naturalHeight || h);
+      const sx = ((img.naturalWidth || w) - side) * 0.5;
+      const sy = ((img.naturalHeight || h) - side) * 0.5;
+      artScratchCtx.drawImage(img, sx, sy, side, side, 0, 0, w, h);
+    } else {
+      drawCassetteFallback(artScratchCtx);
+    }
+
+    const src = artScratchCtx.getImageData(0, 0, w, h);
+    const out = artworkCtx.createImageData(w, h);
+    const [pr, pg, pb] = PHOSPHORS[state.phosphor].rgb;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const luma =
+          0.299 * src.data[idx] + 0.587 * src.data[idx + 1] + 0.114 * src.data[idx + 2];
+        const threshold = ((BAYER_4X4[y & 3][x & 3] + 0.5) / 16) * 255;
+        const on = luma > threshold;
+        out.data[idx] = on ? pr : 10;
+        out.data[idx + 1] = on ? pg : 9;
+        out.data[idx + 2] = on ? pb : 8;
+        out.data[idx + 3] = on ? 245 : 180;
+      }
+    }
+    artworkCtx.putImageData(out, 0, 0);
+  }
+
+  renderDitheredArtwork();
 
   prevBtn?.addEventListener("click", () => {
     invoke("music_prev").catch((err) => console.error("music_prev failed:", err));
@@ -119,6 +289,17 @@ function setupUI() {
     const isLight = chassis.dataset.theme === "light";
     chassis.dataset.theme = isLight ? "dark" : "light";
     themeToggle.textContent = isLight ? "OP-1" : "DARK";
+    rebuildVisualCaches();
+  });
+
+  phosphorToggleBtn?.addEventListener("click", () => {
+    const idx = PHOSPHOR_ORDER.indexOf(state.phosphor);
+    const next = PHOSPHOR_ORDER[(idx + 1) % PHOSPHOR_ORDER.length];
+    state.phosphor = next;
+    if (chassis) chassis.dataset.phosphor = next;
+    phosphorToggleBtn.textContent = PHOSPHORS[next].label;
+    rebuildVisualCaches();
+    renderDitheredArtwork();
   });
 
   function updateLyricsView(currentPos: number, force = false) {
@@ -134,7 +315,7 @@ function setupUI() {
     const showBar = state.lyricsEnabled && hasSynced && hasTrack;
     if (lyricsBarEl.hidden === showBar) {
       lyricsBarEl.hidden = !showBar;
-      resizeCanvas();
+      scheduleResize();
     }
     if (!showBar) {
       state.lastLyricIndex = -2;
@@ -296,6 +477,27 @@ function setupUI() {
     console.error("Failed to listen for lyrics-update:", err);
   });
 
+  listen<ArtworkUpdate>("artwork-update", (event) => {
+    const url = event.payload.dataUrl;
+    if (!url) {
+      state.artworkImg = null;
+      renderDitheredArtwork();
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      state.artworkImg = img;
+      renderDitheredArtwork();
+    };
+    img.onerror = () => {
+      state.artworkImg = null;
+      renderDitheredArtwork();
+    };
+    img.src = url;
+  }).catch((err) => {
+    console.error("Failed to listen for artwork-update:", err);
+  });
+
   const spectrumChannel = new Channel<SpectrumPayload>();
   spectrumChannel.onmessage = (payload) => {
     state.liveAudioActive = payload.active;
@@ -320,21 +522,17 @@ function setupUI() {
   let logicalW = 1;
   let logicalH = 1;
   let cachedGrad: CanvasGradient | null = null;
-  let cachedGradLight: boolean | null = null;
   let pendingResizeRaf = 0;
 
-  function rebuildGradient() {
+  function rebuildVisualCaches() {
     if (!ctx) return;
-    const isLight = chassis?.dataset.theme === "light";
-    const deepAmber = isLight ? "#d95b00" : "#c85a00";
-    const midGold = isLight ? "#ff922b" : "#ffba42";
+    const pal = PHOSPHORS[state.phosphor];
     const grad = ctx.createLinearGradient(0, logicalH, 0, 0);
-    grad.addColorStop(0, deepAmber);
-    grad.addColorStop(0.55, midGold);
-    grad.addColorStop(0.75, "#ff7b1c");
-    grad.addColorStop(1, "#ff4d1c");
+    grad.addColorStop(0, pal.secondary);
+    grad.addColorStop(0.55, pal.mid);
+    grad.addColorStop(0.78, pal.primary);
+    grad.addColorStop(1, pal.hot);
     cachedGrad = grad;
-    cachedGradLight = isLight;
   }
 
   function resizeCanvas() {
@@ -351,7 +549,7 @@ function setupUI() {
     canvas.width = nextW;
     canvas.height = nextH;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rebuildGradient();
+    rebuildVisualCaches();
   }
 
   function scheduleResize() {
@@ -369,7 +567,120 @@ function setupUI() {
   }
   window.addEventListener("resize", scheduleResize);
 
+  function drawVUMeter(
+    c: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    needlePos: number,
+    pal: PhosphorPalette
+  ) {
+    // Dial housing
+    c.save();
+    c.fillStyle = "rgba(8, 7, 6, 0.72)";
+    c.strokeStyle = "rgba(255, 255, 255, 0.1)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.roundRect(x, y, w, h, 5);
+    c.fill();
+    c.stroke();
+
+    // Warm vintage bulb backlight
+    const cx = x + w * 0.5;
+    const pivotY = y + h * 1.12;
+    const bulbGrad = c.createRadialGradient(cx, y + h * 0.52, 2, cx, y + h * 0.52, w * 0.56);
+    bulbGrad.addColorStop(0, pal.bulbInner);
+    bulbGrad.addColorStop(1, pal.bulbOuter);
+    c.fillStyle = bulbGrad;
+    c.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+    const arcRadius = Math.min(w * 0.43, h * 0.86);
+    const startAngle = -Math.PI * 0.5 - 0.74;
+    const endAngle = -Math.PI * 0.5 + 0.74;
+    const zeroAngle = startAngle + (endAngle - startAngle) * 0.76;
+
+    // Main scale arc
+    c.beginPath();
+    c.arc(cx, pivotY, arcRadius, startAngle, zeroAngle);
+    c.strokeStyle = pal.primary;
+    c.globalAlpha = 0.6;
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Red danger / clipping zone (0 to +3 dB)
+    c.beginPath();
+    c.arc(cx, pivotY, arcRadius, zeroAngle, endAngle);
+    c.strokeStyle = pal.hot;
+    c.globalAlpha = 0.92;
+    c.lineWidth = 2.4;
+    c.stroke();
+
+    // Ticks & calibration labels
+    c.font = `600 ${Math.max(7, Math.min(10, Math.floor(h * 0.085)))}px "JetBrains Mono", monospace`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+
+    for (const tick of VU_TICKS) {
+      const ang = startAngle + (endAngle - startAngle) * tick.norm;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const innerR = arcRadius - 5;
+      const outerR = arcRadius + 2;
+      const labelR = arcRadius - 13;
+
+      c.beginPath();
+      c.moveTo(cx + cos * innerR, pivotY + sin * innerR);
+      c.lineTo(cx + cos * outerR, pivotY + sin * outerR);
+      c.strokeStyle = tick.red ? pal.hot : pal.primary;
+      c.globalAlpha = tick.red ? 0.9 : 0.75;
+      c.lineWidth = tick.label === "0" ? 1.6 : 1;
+      c.stroke();
+
+      c.fillStyle = tick.red ? pal.hot : pal.primary;
+      c.globalAlpha = tick.red ? 0.9 : 0.75;
+      c.fillText(tick.label, cx + cos * labelR, pivotY + sin * labelR);
+    }
+
+    // Channel & VU label
+    c.fillStyle = pal.primary;
+    c.globalAlpha = 0.55;
+    c.font = `700 ${Math.max(9, Math.min(13, Math.floor(h * 0.11)))}px "JetBrains Mono", monospace`;
+    c.fillText(`${label}  VU`, cx, y + h * 0.74);
+
+    // Mechanical needle (with subtle offset shadow)
+    const clamped = Math.min(1.03, Math.max(0, needlePos));
+    const needleAngle = startAngle + (endAngle - startAngle) * clamped;
+    const needleLen = arcRadius + 4;
+    const nx = cx + Math.cos(needleAngle) * needleLen;
+    const ny = pivotY + Math.sin(needleAngle) * needleLen;
+
+    c.beginPath();
+    c.moveTo(cx + 2, pivotY);
+    c.lineTo(nx + 2, ny + 2);
+    c.strokeStyle = "rgba(0, 0, 0, 0.55)";
+    c.globalAlpha = 1;
+    c.lineWidth = 2.2;
+    c.stroke();
+
+    c.beginPath();
+    c.moveTo(cx, pivotY);
+    c.lineTo(nx, ny);
+    c.strokeStyle = clamped > 0.76 ? pal.hot : pal.primary;
+    c.lineWidth = 1.6;
+    c.stroke();
+
+    // Pivot cap
+    c.beginPath();
+    c.arc(cx, pivotY - 2, 4, 0, Math.PI * 2);
+    c.fillStyle = pal.secondary;
+    c.fill();
+    c.restore();
+  }
+
   let lastFrame = performance.now();
+  let lastDbUpdateMs = 0;
 
   function tick(now: number) {
     const dt = Math.min((now - lastFrame) / 1000, 0.05);
@@ -394,11 +705,9 @@ function setupUI() {
 
     for (let i = 0; i < BAR_COUNT; i++) {
       if (state.liveAudioActive) {
-        // Use live FFT bands (already attack/decay smoothed in Rust), damped when paused/stopped
         const target = isPlaying ? state.liveBins[i] : state.liveBins[i] * state.amplitude;
         state.bins[i] += (target - state.bins[i]) * Math.min(1, dt * 24);
       } else {
-        // Graceful fallback to idle/dampened mock spectrum when Screen Recording permission is missing
         const norm = i / (BAR_COUNT - 1);
         const waveA = Math.sin(state.phase * 1.9 + i * 0.45) * 0.5 + 0.5;
         const waveB = Math.cos(state.phase * 1.1 - i * 0.28) * 0.5 + 0.5;
@@ -417,18 +726,35 @@ function setupUI() {
       }
     }
 
+    // Compute L (low-mid) and R (mid-high) RMS levels for VU needles, CLIP LED, and dB readout
+    let sumSqL = 0;
+    for (let i = 0; i < 14; i++) sumSqL += state.bins[i] * state.bins[i];
+    const rmsL = Math.sqrt(sumSqL / 14);
+
+    let sumSqR = 0;
+    for (let i = 12; i < 30; i++) sumSqR += state.bins[i] * state.bins[i];
+    const rmsR = Math.sqrt(sumSqR / 18);
+
+    const targetL = Math.min(1.02, rmsL * 1.25);
+    const targetR = Math.min(1.02, rmsR * 1.32);
+    stepSpringNeedle(state.vuLeft, targetL, dt);
+    stepSpringNeedle(state.vuRight, targetR, dt);
+
+    const peakMax = Math.max(targetL, targetR);
+    clipDotEl?.classList.toggle("is-clipping", peakMax >= 0.85);
+
+    if (dbReadoutEl && now - lastDbUpdateMs >= 100) {
+      lastDbUpdateMs = now;
+      dbReadoutEl.textContent = `L:${formatDb(targetL)} R:${formatDb(targetR)}`;
+    }
+
     if (canvas && ctx) {
       const w = logicalW;
       const h = logicalH;
       ctx.clearRect(0, 0, w, h);
 
-      const isLight = chassis?.dataset.theme === "light";
-      if (!cachedGrad || cachedGradLight !== isLight) {
-        rebuildGradient();
-      }
-      const deepAmber = isLight ? "#d95b00" : "#c85a00";
-      const midGold = isLight ? "#ff922b" : "#ffba42";
-      const hotRedOrange = "#ff4d1c";
+      if (!cachedGrad) rebuildVisualCaches();
+      const pal = PHOSPHORS[state.phosphor];
       const vfdGrad = cachedGrad!;
 
       if (state.mode === "BARS") {
@@ -447,7 +773,7 @@ function setupUI() {
           const peakVal = state.peaks[i];
           if (peakVal > 0.03) {
             const peakY = Math.max(0, h - peakVal * (h - 6) - 3);
-            ctx.fillStyle = peakVal > 0.74 ? hotRedOrange : midGold;
+            ctx.fillStyle = peakVal > 0.74 ? pal.hot : pal.mid;
             ctx.globalAlpha = Math.min(1, peakVal * 2.2);
             ctx.fillRect(x, peakY, barW, 2);
             ctx.fillStyle = vfdGrad;
@@ -471,7 +797,7 @@ function setupUI() {
         ctx.lineWidth = 2;
         ctx.globalAlpha = 1;
         ctx.stroke();
-      } else {
+      } else if (state.mode === "DOTS") {
         const cellSize = w / BAR_COUNT;
         const rows = Math.max(4, Math.min(18, Math.floor(h / cellSize)));
         const radius = Math.max(1.2, Math.min(cellSize * 0.27, 6.5));
@@ -490,9 +816,9 @@ function setupUI() {
             const cx = i * cellSize + cellSize * 0.5;
             const cy = h - (r * cellSize + cellSize * 0.5);
 
-            let dotColor = deepAmber;
-            if (r >= hotThreshold) dotColor = hotRedOrange;
-            else if (r >= midThreshold) dotColor = midGold;
+            let dotColor = pal.secondary;
+            if (r >= hotThreshold) dotColor = pal.hot;
+            else if (r >= midThreshold) dotColor = pal.mid;
 
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -502,6 +828,11 @@ function setupUI() {
           }
         }
         ctx.globalAlpha = 1;
+      } else {
+        const gap = 10;
+        const meterW = (w - gap) * 0.5;
+        drawVUMeter(ctx, 0, 2, meterW, h - 4, "L", state.vuLeft.pos, pal);
+        drawVUMeter(ctx, meterW + gap, 2, meterW, h - 4, "R", state.vuRight.pos, pal);
       }
     }
 

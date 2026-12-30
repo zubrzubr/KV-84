@@ -32,7 +32,6 @@ interface LyricsUpdate {
 }
 
 const BAR_COUNT = 32;
-const DOT_ROWS = 8;
 
 const state = {
   mode: "BARS" as VisualizerMode,
@@ -76,8 +75,10 @@ function setupUI() {
   const permBadgeEl = document.querySelector<HTMLElement>("#perm-badge");
   const noLyricsBadgeEl = document.querySelector<HTMLElement>("#no-lyrics-badge");
   const lyricsBarEl = document.querySelector<HTMLElement>("#lyrics-bar");
+  const lyricPrevEl = document.querySelector<HTMLElement>("#lyric-prev");
   const lyricActiveEl = document.querySelector<HTMLElement>("#lyric-active");
   const lyricNextEl = document.querySelector<HTMLElement>("#lyric-next");
+  const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
@@ -152,14 +153,19 @@ function setupUI() {
     if (!force && activeIdx === state.lastLyricIndex) return;
     state.lastLyricIndex = activeIdx;
 
+    const prevText = activeIdx - 1 >= 0 ? state.lyricsLines[activeIdx - 1].text : "";
     const activeText = activeIdx >= 0 ? state.lyricsLines[activeIdx].text : "•••";
     const nextText =
       activeIdx + 1 < state.lyricsLines.length ? state.lyricsLines[activeIdx + 1].text : "";
+    const upcomingText =
+      activeIdx + 2 < state.lyricsLines.length ? state.lyricsLines[activeIdx + 2].text : "";
 
     lyricActiveEl.classList.add("is-fading");
     requestAnimationFrame(() => {
+      if (lyricPrevEl) lyricPrevEl.textContent = prevText;
       lyricActiveEl.textContent = activeText;
       lyricNextEl.textContent = nextText;
+      if (lyricUpcomingEl) lyricUpcomingEl.textContent = upcomingText;
       lyricActiveEl.classList.remove("is-fading");
     });
   }
@@ -175,13 +181,32 @@ function setupUI() {
     getCurrentWindow().close().catch(() => {});
   });
 
+  let lastElapsedText = "";
+  let lastDurationText = "";
+  let lastAriaPct = -1;
+
   function renderProgress(pos: number, dur: number) {
     const clampedPos = dur > 0 ? Math.min(Math.max(pos, 0), dur) : 0;
-    const pct = dur > 0 ? (clampedPos / dur) * 100 : 0;
-    if (timeElapsedEl) timeElapsedEl.textContent = formatTime(clampedPos);
-    if (timeDurationEl) timeDurationEl.textContent = formatTime(dur);
-    if (progressFillEl) progressFillEl.style.width = `${pct.toFixed(2)}%`;
-    if (progressTrackEl) progressTrackEl.setAttribute("aria-valuenow", String(Math.round(pct)));
+    const ratio = dur > 0 ? clampedPos / dur : 0;
+    const elapsedText = formatTime(clampedPos);
+    const durationText = formatTime(dur);
+    const ariaPct = Math.round(ratio * 100);
+
+    if (timeElapsedEl && elapsedText !== lastElapsedText) {
+      lastElapsedText = elapsedText;
+      timeElapsedEl.textContent = elapsedText;
+    }
+    if (timeDurationEl && durationText !== lastDurationText) {
+      lastDurationText = durationText;
+      timeDurationEl.textContent = durationText;
+    }
+    if (progressFillEl) {
+      progressFillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+    if (progressTrackEl && ariaPct !== lastAriaPct) {
+      lastAriaPct = ariaPct;
+      progressTrackEl.setAttribute("aria-valuenow", String(ariaPct));
+    }
   }
 
   function scrubPositionFromEvent(clientX: number): number {
@@ -292,21 +317,57 @@ function setupUI() {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
+  let logicalW = 1;
+  let logicalH = 1;
+  let cachedGrad: CanvasGradient | null = null;
+  let cachedGradLight: boolean | null = null;
+  let pendingResizeRaf = 0;
+
+  function rebuildGradient() {
+    if (!ctx) return;
+    const isLight = chassis?.dataset.theme === "light";
+    const deepAmber = isLight ? "#d95b00" : "#c85a00";
+    const midGold = isLight ? "#ff922b" : "#ffba42";
+    const grad = ctx.createLinearGradient(0, logicalH, 0, 0);
+    grad.addColorStop(0, deepAmber);
+    grad.addColorStop(0.55, midGold);
+    grad.addColorStop(0.75, "#ff7b1c");
+    grad.addColorStop(1, "#ff4d1c");
+    cachedGrad = grad;
+    cachedGradLight = isLight;
+  }
+
   function resizeCanvas() {
-    if (!canvas) return;
+    if (!canvas || !ctx) return;
     const rect = (canvasWrap ?? canvas).getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-    ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextW = Math.max(1, Math.floor(rect.width * dpr));
+    const nextH = Math.max(1, Math.floor(rect.height * dpr));
+    if (nextW === canvas.width && nextH === canvas.height && cachedGrad) {
+      return;
+    }
+    logicalW = Math.max(1, rect.width);
+    logicalH = Math.max(1, rect.height);
+    canvas.width = nextW;
+    canvas.height = nextH;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rebuildGradient();
+  }
+
+  function scheduleResize() {
+    if (pendingResizeRaf) return;
+    pendingResizeRaf = requestAnimationFrame(() => {
+      pendingResizeRaf = 0;
+      resizeCanvas();
+    });
   }
 
   resizeCanvas();
   if (canvasWrap && typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(() => resizeCanvas());
+    const observer = new ResizeObserver(() => scheduleResize());
     observer.observe(canvasWrap);
   }
-  window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("resize", scheduleResize);
 
   let lastFrame = performance.now();
 
@@ -357,34 +418,29 @@ function setupUI() {
     }
 
     if (canvas && ctx) {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
+      const w = logicalW;
+      const h = logicalH;
       ctx.clearRect(0, 0, w, h);
 
       const isLight = chassis?.dataset.theme === "light";
+      if (!cachedGrad || cachedGradLight !== isLight) {
+        rebuildGradient();
+      }
       const deepAmber = isLight ? "#d95b00" : "#c85a00";
       const midGold = isLight ? "#ff922b" : "#ffba42";
       const hotRedOrange = "#ff4d1c";
-      const glowColor = isLight ? "rgba(255, 123, 28, 0.55)" : "rgba(255, 168, 40, 0.62)";
-
-      const vfdGrad = ctx.createLinearGradient(0, h, 0, 0);
-      vfdGrad.addColorStop(0, deepAmber);
-      vfdGrad.addColorStop(0.55, midGold);
-      vfdGrad.addColorStop(0.75, "#ff7b1c");
-      vfdGrad.addColorStop(1, hotRedOrange);
+      const vfdGrad = cachedGrad!;
 
       if (state.mode === "BARS") {
         const gap = 4;
         const barW = (w - gap * (BAR_COUNT - 1)) / BAR_COUNT;
         ctx.fillStyle = vfdGrad;
-        ctx.shadowColor = glowColor;
 
         for (let i = 0; i < BAR_COUNT; i++) {
           const val = state.bins[i];
           const barH = Math.max(2, val * (h - 6));
           const x = i * (barW + gap);
           const y = h - barH;
-          ctx.shadowBlur = val > 0.04 ? 8 : 0;
           ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, val * 1.4);
           ctx.fillRect(x, y, barW, barH);
 
@@ -392,13 +448,11 @@ function setupUI() {
           if (peakVal > 0.03) {
             const peakY = Math.max(0, h - peakVal * (h - 6) - 3);
             ctx.fillStyle = peakVal > 0.74 ? hotRedOrange : midGold;
-            ctx.shadowBlur = 7;
             ctx.globalAlpha = Math.min(1, peakVal * 2.2);
             ctx.fillRect(x, peakY, barW, 2);
             ctx.fillStyle = vfdGrad;
           }
         }
-        ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
       } else if (state.mode === "WAVE") {
         ctx.beginPath();
@@ -411,43 +465,42 @@ function setupUI() {
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = vfdGrad;
-        ctx.lineWidth = 2;
-        ctx.shadowColor = glowColor;
-        ctx.shadowBlur = state.amplitude > 0.04 || state.liveAudioActive ? 10 : 0;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = 0.22;
         ctx.stroke();
-        ctx.shadowBlur = 0;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 1;
+        ctx.stroke();
       } else {
-        const colW = w / BAR_COUNT;
-        const rowH = h / DOT_ROWS;
-        const radius = Math.max(1.2, Math.min(colW, rowH) * 0.26);
-        ctx.shadowColor = glowColor;
+        const cellSize = w / BAR_COUNT;
+        const rows = Math.max(4, Math.min(18, Math.floor(h / cellSize)));
+        const radius = Math.max(1.2, Math.min(cellSize * 0.27, 6.5));
+        const hotThreshold = Math.max(1, rows - Math.max(2, Math.round(rows * 0.2)));
+        const midThreshold = Math.max(1, Math.floor(rows * 0.28));
 
         for (let i = 0; i < BAR_COUNT; i++) {
-          const litRows = Math.round(state.bins[i] * DOT_ROWS);
+          const litRows = Math.round(state.bins[i] * rows);
           const peakRow = state.peaks[i] > 0.04
-            ? Math.min(DOT_ROWS - 1, Math.max(0, Math.round(state.peaks[i] * DOT_ROWS) - 1))
+            ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
             : -1;
 
-          for (let r = 0; r < DOT_ROWS; r++) {
+          for (let r = 0; r < rows; r++) {
             const isLit = r < litRows;
             const isPeak = r === peakRow && peakRow >= litRows;
-            const active = isLit || isPeak;
-            const cx = i * colW + colW * 0.5;
-            const cy = h - (r * rowH + rowH * 0.5);
+            const cx = i * cellSize + cellSize * 0.5;
+            const cy = h - (r * cellSize + cellSize * 0.5);
 
             let dotColor = deepAmber;
-            if (r >= DOT_ROWS - 2) dotColor = hotRedOrange;
-            else if (r >= 2) dotColor = midGold;
+            if (r >= hotThreshold) dotColor = hotRedOrange;
+            else if (r >= midThreshold) dotColor = midGold;
 
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.fillStyle = dotColor;
-            ctx.shadowBlur = active ? 8 : 0;
             ctx.globalAlpha = isPeak ? 0.95 : isLit ? 0.92 : 0.09;
             ctx.fill();
           }
         }
-        ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
       }
     }

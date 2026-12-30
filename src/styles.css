@@ -62,9 +62,14 @@ body {
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
-  opacity: 0.045;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85 0.12' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-  background-size: 120px 120px;
+  opacity: 0.035;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.5) 0px,
+    rgba(255, 255, 255, 0.5) 1px,
+    transparent 1px,
+    transparent 3px
+  );
 }
 
 .chassis[data-theme="light"] {
@@ -312,15 +317,20 @@ body {
   overflow: hidden;
 }
 
-/* Subtle dot-matrix phosphor mask */
+/* Subtle scanline mask (lightweight for WebKit compositing) */
 .oled-screen::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
-  background-image: radial-gradient(rgba(255, 165, 40, 0.05) 1px, transparent 1px);
-  background-size: 3px 3px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 165, 40, 0.025) 0px,
+    rgba(255, 165, 40, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
 }
 
 /* Recessed glass overlay: warm vignette, faint scanlines, diagonal reflection */
@@ -439,8 +449,18 @@ body {
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
+.lyric-line.is-prev,
+.lyric-line.is-upcoming {
+  display: none;
+  font-size: clamp(10px, 1.6vw, 15px);
+  letter-spacing: 0.03em;
+  color: var(--led-primary);
+  opacity: 0.28;
+  min-height: 14px;
+}
+
 .lyric-line.is-active {
-  font-size: 11px;
+  font-size: clamp(13px, 2.6vw, 26px);
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--led-primary);
@@ -450,16 +470,42 @@ body {
 }
 
 .lyric-line.is-next {
-  font-size: 9.5px;
+  font-size: clamp(10.5px, 1.8vw, 17px);
   letter-spacing: 0.03em;
   color: var(--led-primary);
-  opacity: 0.42;
-  min-height: 13px;
+  opacity: 0.45;
+  min-height: 14px;
 }
 
 .lyric-line.is-fading {
   opacity: 0.18;
   transform: translateY(2px);
+}
+
+@media (min-height: 420px) {
+  .oled-screen:has(.lyrics-bar:not([hidden])) .lyrics-bar {
+    flex: 1;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+    padding: 12px 10px;
+  }
+
+  .oled-screen:has(.lyrics-bar:not([hidden])) .lyric-line {
+    max-width: 100%;
+  }
+
+  .oled-screen:has(.lyrics-bar:not([hidden])) .lyric-line.is-prev,
+  .oled-screen:has(.lyrics-bar:not([hidden])) .lyric-line.is-upcoming {
+    display: block;
+  }
+
+  .oled-screen:has(.lyrics-bar:not([hidden])) .canvas-wrap {
+    flex: 0 0 34%;
+    min-height: 84px;
+    max-height: 170px;
+  }
 }
 
 .state-badge {
@@ -491,6 +537,7 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+  transform: translateZ(0);
 }
 
 .progress-row {
@@ -539,15 +586,12 @@ body {
 
 .progress-fill {
   position: relative;
-  width: 0%;
+  width: 100%;
   height: 100%;
   border-radius: 2px;
   background: linear-gradient(90deg, var(--led-secondary), var(--led-primary));
   box-shadow: 0 0 9px var(--led-glow);
-  transition: width 0.2s linear;
+  transform-origin: left center;
+  transform: scaleX(0);
   pointer-events: none;
-}
-
-.progress-track.is-scrubbing .progress-fill {
-  transition: none;
 }

@@ -883,6 +883,27 @@ function setupUI() {
     c.globalAlpha = 0.55;
     c.font = `700 ${Math.max(9, Math.min(13, Math.floor(h * 0.11)))}px "JetBrains Mono", monospace`;
     c.fillText(`${label}  VU`, cx, y + h * 0.74);
+
+    // Subtle meter corner rivets & needle rest pin at -20 dB
+    c.fillStyle = "rgba(255, 255, 255, 0.16)";
+    c.globalAlpha = 1;
+    for (const [rx, ry] of [
+      [x + 7, y + 7],
+      [x + w - 7, y + 7],
+      [x + 7, y + h - 7],
+      [x + w - 7, y + h - 7],
+    ]) {
+      c.beginPath();
+      c.arc(rx, ry, 1.2, 0, Math.PI * 2);
+      c.fill();
+    }
+    const restX = cx + Math.cos(startAngle) * (arcRadius - 2);
+    const restY = pivotY + Math.sin(startAngle) * (arcRadius - 2);
+    c.beginPath();
+    c.arc(restX, restY, 1.4, 0, Math.PI * 2);
+    c.fillStyle = pal.secondary;
+    c.fill();
+
     c.restore();
   }
 
@@ -967,26 +988,35 @@ function setupUI() {
     const clamped = Math.min(1.03, Math.max(0, needlePos));
     const needleAngle = startAngle + (endAngle - startAngle) * clamped;
     const needleLen = arcRadius + 4;
-    const nx = cx + Math.cos(needleAngle) * needleLen;
-    const ny = pivotY + Math.sin(needleAngle) * needleLen;
+    const tailLen = 8;
+    const cos = Math.cos(needleAngle);
+    const sin = Math.sin(needleAngle);
+    const nx = cx + cos * needleLen;
+    const ny = pivotY + sin * needleLen;
+    const tx = cx - cos * tailLen;
+    const ty = pivotY - sin * tailLen;
 
     c.beginPath();
-    c.moveTo(cx + 2, pivotY);
+    c.moveTo(tx + 2, ty + 2);
     c.lineTo(nx + 2, ny + 2);
     c.strokeStyle = "rgba(0, 0, 0, 0.55)";
     c.lineWidth = 2.2;
     c.stroke();
 
     c.beginPath();
-    c.moveTo(cx, pivotY);
+    c.moveTo(tx, ty);
     c.lineTo(nx, ny);
     c.strokeStyle = clamped > 0.76 ? pal.hot : pal.primary;
-    c.lineWidth = 1.6;
+    c.lineWidth = 1.7;
     c.stroke();
 
     c.beginPath();
-    c.arc(cx, pivotY - 2, 4, 0, Math.PI * 2);
+    c.arc(cx, pivotY - 2, 4.5, 0, Math.PI * 2);
     c.fillStyle = pal.secondary;
+    c.fill();
+    c.beginPath();
+    c.arc(cx, pivotY - 2, 1.8, 0, Math.PI * 2);
+    c.fillStyle = "rgba(255, 255, 255, 0.35)";
     c.fill();
   }
 
@@ -1103,6 +1133,16 @@ function setupUI() {
         const baseY = h * 0.84;
         const breathe = 0.5 + 0.5 * Math.sin(now * 0.0014);
         const amp = 1.5 + breathe * Math.min(7, h * 0.05);
+
+        // Subtle baseline reticle
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = 0.08;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        ctx.lineTo(w, baseY);
+        ctx.stroke();
+
         ctx.beginPath();
         const steps = 48;
         for (let i = 0; i <= steps; i++) {
@@ -1114,53 +1154,110 @@ function setupUI() {
           else ctx.lineTo(x, y);
         }
         ctx.strokeStyle = pal.primary;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         ctx.globalAlpha = 0.14 + breathe * 0.12;
         ctx.stroke();
-        ctx.lineWidth = 1.4;
-        ctx.globalAlpha = 0.45 + breathe * 0.35;
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.5 + breathe * 0.35;
+        ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 0.8;
+        ctx.globalAlpha = 0.18 + breathe * 0.14;
         ctx.stroke();
         ctx.globalAlpha = 1;
       } else if (state.mode === "BARS") {
         const gap = 4;
         const barW = (w - gap * (BAR_COUNT - 1)) / BAR_COUNT;
-        ctx.fillStyle = vfdGrad;
 
+        // Faint recessed channel tracks
+        ctx.fillStyle = pal.secondary;
+        ctx.globalAlpha = 0.06;
+        for (let i = 0; i < BAR_COUNT; i++) {
+          ctx.fillRect(i * (barW + gap), 4, barW, h - 4);
+        }
+
+        // Active VFD gradient bars
+        ctx.fillStyle = vfdGrad;
         for (let i = 0; i < BAR_COUNT; i++) {
           const val = state.bins[i];
           const barH = Math.max(2, val * (h - 6));
           const x = i * (barW + gap);
           const y = h - barH;
-          ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, val * 1.4);
+          ctx.globalAlpha = 0.28 + 0.72 * Math.min(1, val * 1.4);
           ctx.fillRect(x, y, barW, barH);
+        }
 
+        // Batched horizontal VFD segment cuts
+        ctx.fillStyle = "rgba(8, 7, 6, 0.55)";
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        for (let sy = h - 4; sy > 4; sy -= 5) {
+          ctx.rect(0, sy, w, 1.2);
+        }
+        ctx.fill();
+
+        // Peak-hold caps with subtle phosphor highlight
+        for (let i = 0; i < BAR_COUNT; i++) {
           const peakVal = state.peaks[i];
           if (peakVal > 0.03) {
+            const x = i * (barW + gap);
             const peakY = Math.max(0, h - peakVal * (h - 6) - 3);
             ctx.fillStyle = peakVal > 0.74 ? pal.hot : pal.mid;
             ctx.globalAlpha = Math.min(1, peakVal * 2.2);
             ctx.fillRect(x, peakY, barW, 2);
-            ctx.fillStyle = vfdGrad;
+            ctx.fillStyle = "#ffffff";
+            ctx.globalAlpha = Math.min(0.45, peakVal * 0.6);
+            ctx.fillRect(x, peakY, barW, 0.8);
           }
         }
         ctx.globalAlpha = 1;
       } else if (state.mode === "WAVE") {
-        ctx.beginPath();
         const midY = h * 0.5;
-        for (let i = 0; i < BAR_COUNT; i++) {
+
+        // Subtle oscilloscope graticule
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = 0.08;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, midY);
+        ctx.lineTo(w, midY);
+        for (let t = 1; t < 8; t++) {
+          const gx = (t / 8) * w;
+          ctx.moveTo(gx, midY - 4);
+          ctx.lineTo(gx, midY + 4);
+        }
+        ctx.stroke();
+
+        // Smooth quadratic Bezier waveform path
+        ctx.beginPath();
+        let prevX = 0;
+        let prevY = midY + Math.sin(state.phase * 2.2) * state.bins[0] * (h * 0.44);
+        ctx.moveTo(prevX, prevY);
+        for (let i = 1; i < BAR_COUNT; i++) {
           const x = (i / (BAR_COUNT - 1)) * w;
           const offset = Math.sin(state.phase * 2.2 + i * 0.4) * state.bins[i] * (h * 0.44);
           const y = midY + offset;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          const midX = (prevX + x) * 0.5;
+          const ctrlY = (prevY + y) * 0.5;
+          ctx.quadraticCurveTo(prevX, prevY, midX, ctrlY);
+          prevX = x;
+          prevY = y;
         }
+        ctx.lineTo(prevX, prevY);
+
+        // Multi-pass CRT phosphor beam (halo + body + white core)
         ctx.strokeStyle = vfdGrad;
-        ctx.lineWidth = 4;
-        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = 5;
+        ctx.globalAlpha = 0.16;
         ctx.stroke();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.95;
+        ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 0.8;
+        ctx.globalAlpha = 0.25;
+        ctx.stroke();
         ctx.globalAlpha = 1;
-        ctx.stroke();
       } else if (state.mode === "DOTS") {
         const cellSize = w / BAR_COUNT;
         const rows = Math.max(6, Math.min(18, Math.floor(h / cellSize)));

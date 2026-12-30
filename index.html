@@ -10,6 +10,10 @@
 
   <body>
     <div class="chassis" data-theme="dark">
+      <span class="screw screw-tl" aria-hidden="true"></span>
+      <span class="screw screw-tr" aria-hidden="true"></span>
+      <span class="screw screw-bl" aria-hidden="true"></span>
+      <span class="screw screw-br" aria-hidden="true"></span>
       <header class="top-bar" data-tauri-drag-region>
         <div class="brand" data-tauri-drag-region>
           <span class="status-led" id="status-led" aria-hidden="true"></span>
@@ -30,6 +34,7 @@
 
       <main class="oled-bezel">
         <section class="oled-screen" aria-live="polite">
+          <div class="glass-overlay" aria-hidden="true"></div>
           <div class="oled-header">
             <div class="track-meta">
               <div class="track-title" id="track-title">NO SIGNAL</div>

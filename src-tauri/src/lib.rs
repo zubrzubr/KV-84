@@ -29,39 +29,39 @@ impl Default for MusicUpdate {
 }
 
 const APPLE_MUSIC_SCRIPT: &str = r#"
+set sep to character id 30
 if application "Music" is not running then
-    return "stopped" & (character id 30) & "" & (character id 30) & "" & (character id 30) & "" & (character id 30) & "0" & (character id 30) & "0"
+    return "stopped" & sep & "" & sep & "" & sep & "" & sep & "0" & sep & "0"
 end if
 tell application "Music"
-    set sep to character id 30
-    set st to "stopped"
+    set theState to "stopped"
     try
-        set st to player state as string
+        set theState to (player state as string)
     end try
-    if st is "stopped" then
+    if theState is "stopped" then
         return "stopped" & sep & "" & sep & "" & sep & "" & sep & "0" & sep & "0"
     end if
-    set trName to ""
-    set trArtist to ""
-    set trAlbum to ""
-    set trDur to 0
-    set trPos to 0
+    set theName to ""
+    set theArtist to ""
+    set theAlbum to ""
+    set theDur to 0
+    set thePos to 0
     try
-        set trName to name of current track as string
+        set theName to (name of current track as string)
     end try
     try
-        set trArtist to artist of current track as string
+        set theArtist to (artist of current track as string)
     end try
     try
-        set trAlbum to album of current track as string
+        set theAlbum to (album of current track as string)
     end try
     try
-        set trDur to duration of current track as number
+        set theDur to (duration of current track as number)
     end try
     try
-        set trPos to player position as number
+        set thePos to (player position as number)
     end try
-    return st & sep & trName & sep & trArtist & sep & trAlbum & sep & (trDur as string) & sep & (trPos as string)
+    return theState & sep & theName & sep & theArtist & sep & theAlbum & sep & (theDur as string) & sep & (thePos as string)
 end tell
 "#;
 
@@ -80,7 +80,15 @@ fn poll_apple_music() -> MusicUpdate {
         .output()
     {
         Ok(out) if out.status.success() => out,
-        _ => return MusicUpdate::default(),
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            eprintln!("osascript failed ({}): {}", out.status, stderr.trim());
+            return MusicUpdate::default();
+        }
+        Err(err) => {
+            eprintln!("failed to spawn osascript: {err}");
+            return MusicUpdate::default();
+        }
     };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -120,7 +128,9 @@ pub fn run() {
             let app_handle = app.handle().clone();
             thread::spawn(move || loop {
                 let payload = poll_apple_music();
-                let _ = app_handle.emit("music-update", payload);
+                if let Err(err) = app_handle.emit("music-update", payload) {
+                    eprintln!("failed to emit music-update: {err}");
+                }
                 thread::sleep(Duration::from_secs(1));
             });
             Ok(())

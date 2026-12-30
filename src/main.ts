@@ -14,6 +14,7 @@ interface MusicUpdate {
 }
 
 const BAR_COUNT = 32;
+const DOT_ROWS = 8;
 
 const state = {
   mode: "BARS" as VisualizerMode,
@@ -23,6 +24,8 @@ const state = {
   lastUpdateMs: performance.now(),
   amplitude: 0,
   bins: new Float32Array(BAR_COUNT),
+  peaks: new Float32Array(BAR_COUNT),
+  peakHoldTimers: new Float32Array(BAR_COUNT),
   phase: 0,
 };
 
@@ -113,7 +116,9 @@ function setupUI() {
 
   listen<MusicUpdate>("music-update", (event) => {
     applyMusicUpdate(event.payload);
-  }).catch(() => {});
+  }).catch((err) => {
+    console.error("Failed to listen for music-update:", err);
+  });
 
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -157,8 +162,18 @@ function setupUI() {
       const waveA = Math.sin(state.phase * 1.9 + i * 0.45) * 0.5 + 0.5;
       const waveB = Math.cos(state.phase * 1.1 - i * 0.28) * 0.5 + 0.5;
       const envelope = 1 - Math.abs(norm - 0.42) * 0.45;
-      const targetBin = (0.18 + 0.72 * waveA * waveB) * envelope * state.amplitude;
+      const targetBin = (0.18 + 0.78 * waveA * waveB) * envelope * state.amplitude;
       state.bins[i] += (targetBin - state.bins[i]) * Math.min(1, dt * 10);
+
+      // Peak-hold tracking: linger briefly, then fall slower than the bars
+      if (state.bins[i] >= state.peaks[i]) {
+        state.peaks[i] = state.bins[i];
+        state.peakHoldTimers[i] = 0.35;
+      } else if (state.peakHoldTimers[i] > 0) {
+        state.peakHoldTimers[i] = Math.max(0, state.peakHoldTimers[i] - dt);
+      } else {
+        state.peaks[i] = Math.max(0, state.peaks[i] - dt * 0.42);
+      }
     }
 
     if (canvas && ctx) {
@@ -167,25 +182,44 @@ function setupUI() {
       ctx.clearRect(0, 0, w, h);
 
       const isLight = chassis?.dataset.theme === "light";
-      const primary = isLight ? "#ff7b1c" : "#ff9f1c";
-      const secondary = isLight ? "#ff5500" : "#ff6b00";
+      const deepAmber = isLight ? "#d95b00" : "#c85a00";
+      const midGold = isLight ? "#ff922b" : "#ffba42";
+      const hotRedOrange = "#ff4d1c";
+      const glowColor = isLight ? "rgba(255, 123, 28, 0.55)" : "rgba(255, 168, 40, 0.62)";
+
+      const vfdGrad = ctx.createLinearGradient(0, h, 0, 0);
+      vfdGrad.addColorStop(0, deepAmber);
+      vfdGrad.addColorStop(0.55, midGold);
+      vfdGrad.addColorStop(0.75, "#ff7b1c");
+      vfdGrad.addColorStop(1, hotRedOrange);
 
       if (state.mode === "BARS") {
         const gap = 4;
         const barW = (w - gap * (BAR_COUNT - 1)) / BAR_COUNT;
-        const grad = ctx.createLinearGradient(0, h, 0, 0);
-        grad.addColorStop(0, secondary);
-        grad.addColorStop(1, primary);
-        ctx.fillStyle = grad;
+        ctx.fillStyle = vfdGrad;
+        ctx.shadowColor = glowColor;
 
         for (let i = 0; i < BAR_COUNT; i++) {
           const val = state.bins[i];
-          const barH = Math.max(2, val * (h - 4));
+          const barH = Math.max(2, val * (h - 6));
           const x = i * (barW + gap);
           const y = h - barH;
+          ctx.shadowBlur = val > 0.04 ? 8 : 0;
           ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, val * 1.4);
           ctx.fillRect(x, y, barW, barH);
+
+          // Classic peak-hold cap
+          const peakVal = state.peaks[i];
+          if (peakVal > 0.03) {
+            const peakY = Math.max(0, h - peakVal * (h - 6) - 3);
+            ctx.fillStyle = peakVal > 0.74 ? hotRedOrange : midGold;
+            ctx.shadowBlur = 7;
+            ctx.globalAlpha = Math.min(1, peakVal * 2.2);
+            ctx.fillRect(x, peakY, barW, 2);
+            ctx.fillStyle = vfdGrad;
+          }
         }
+        ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
       } else if (state.mode === "WAVE") {
         ctx.beginPath();
@@ -197,30 +231,44 @@ function setupUI() {
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = primary;
+        ctx.strokeStyle = vfdGrad;
         ctx.lineWidth = 2;
-        ctx.shadowColor = primary;
-        ctx.shadowBlur = state.amplitude > 0.05 ? 8 : 0;
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = state.amplitude > 0.04 ? 10 : 0;
         ctx.stroke();
         ctx.shadowBlur = 0;
       } else {
-        const rows = 8;
         const colW = w / BAR_COUNT;
-        const rowH = h / rows;
+        const rowH = h / DOT_ROWS;
         const radius = Math.min(colW, rowH) * 0.26;
+        ctx.shadowColor = glowColor;
+
         for (let i = 0; i < BAR_COUNT; i++) {
-          const litRows = Math.round(state.bins[i] * rows);
-          for (let r = 0; r < rows; r++) {
+          const litRows = Math.round(state.bins[i] * DOT_ROWS);
+          const peakRow = state.peaks[i] > 0.04
+            ? Math.min(DOT_ROWS - 1, Math.max(0, Math.round(state.peaks[i] * DOT_ROWS) - 1))
+            : -1;
+
+          for (let r = 0; r < DOT_ROWS; r++) {
             const isLit = r < litRows;
+            const isPeak = r === peakRow && peakRow >= litRows;
+            const active = isLit || isPeak;
             const cx = i * colW + colW * 0.5;
             const cy = h - (r * rowH + rowH * 0.5);
+
+            let dotColor = deepAmber;
+            if (r >= DOT_ROWS - 2) dotColor = hotRedOrange;
+            else if (r >= 2) dotColor = midGold;
+
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-            ctx.fillStyle = primary;
-            ctx.globalAlpha = isLit ? 0.92 : 0.1;
+            ctx.fillStyle = dotColor;
+            ctx.shadowBlur = active ? 8 : 0;
+            ctx.globalAlpha = isPeak ? 0.95 : isLit ? 0.92 : 0.09;
             ctx.fill();
           }
         }
+        ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
       }
     }

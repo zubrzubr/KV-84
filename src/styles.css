@@ -258,8 +258,10 @@ body {
 .mode-btn,
 .lyr-btn,
 .sfx-btn,
+.pin-btn,
 .phosphor-btn,
 .theme-btn,
+.strip-btn,
 .close-btn {
   font-family: var(--font-mono);
   font-size: 9px;
@@ -306,8 +308,10 @@ body {
 
 .lyr-btn,
 .sfx-btn,
+.pin-btn,
 .phosphor-btn,
-.theme-btn {
+.theme-btn,
+.strip-btn {
   padding: 4px 6px;
   border: 1px solid var(--btn-border);
   border-radius: 5px;
@@ -318,7 +322,8 @@ body {
 }
 
 .lyr-btn.is-active,
-.sfx-btn.is-active {
+.sfx-btn.is-active,
+.pin-btn.is-active {
   background: var(--btn-active-bg);
   color: var(--btn-active-text);
 }
@@ -338,8 +343,10 @@ body {
 .mode-btn:hover,
 .lyr-btn:hover,
 .sfx-btn:hover,
+.pin-btn:hover,
 .phosphor-btn:hover,
 .theme-btn:hover,
+.strip-btn:hover,
 .close-btn:hover {
   color: var(--chassis-text-strong);
 }
@@ -629,6 +636,86 @@ body {
     min-height: 84px;
     max-height: 170px;
   }
+}
+
+/* Compact Tape Strip Mode (~70px height) */
+.tape-strip {
+  display: none;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chassis.is-strip {
+  padding: 10px 14px;
+  justify-content: center;
+}
+
+.chassis.is-strip .top-bar,
+.chassis.is-strip .oled-bezel {
+  display: none;
+}
+
+.chassis.is-strip .tape-strip {
+  display: flex;
+}
+
+.strip-oled {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--screen-bg);
+  border: 1px solid var(--screen-border);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.strip-meta {
+  flex: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.strip-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--led-primary);
+  text-shadow: 0 0 6px var(--led-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip-artist {
+  font-size: 9px;
+  color: var(--led-primary);
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#strip-canvas {
+  flex-shrink: 0;
+  width: 120px;
+  height: 28px;
+  display: block;
+}
+
+.strip-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .oled-header,

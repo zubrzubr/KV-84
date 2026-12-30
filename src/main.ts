@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { LogicalSize } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isSfxEnabled, playSwitchClick, playTransportClick, setSfxEnabled } from "./sfx";
@@ -119,6 +120,7 @@ interface ArtworkUpdate {
 
 const BAR_COUNT = 32;
 const STANDBY_TIMEOUT_MS = 60_000;
+const PIN_STORAGE_KEY = "kv84-pin";
 
 const state = {
   mode: "BARS" as VisualizerMode,
@@ -130,6 +132,9 @@ const state = {
   idleSinceMs: performance.now(),
   standby: false,
   manualStandby: false,
+  isStrip: false,
+  pinned: false,
+  savedNormalSize: { width: 680, height: 340 },
   amplitude: 0,
   liveAudioActive: false,
   isScrubbing: false,
@@ -177,7 +182,17 @@ function stepSpringNeedle(needle: { pos: number; vel: number }, target: number, 
 
 function setupUI() {
   const chassis = document.querySelector<HTMLElement>(".chassis");
+  const topBar = document.querySelector<HTMLElement>(".top-bar");
   const oledScreen = document.querySelector<HTMLElement>(".oled-screen");
+  const tapeStrip = document.querySelector<HTMLElement>("#tape-strip");
+  const stripTitleEl = document.querySelector<HTMLElement>("#strip-title");
+  const stripArtistEl = document.querySelector<HTMLElement>("#strip-artist");
+  const stripPrevBtn = document.querySelector<HTMLButtonElement>("#strip-prev-btn");
+  const stripPlayBtn = document.querySelector<HTMLButtonElement>("#strip-play-btn");
+  const stripNextBtn = document.querySelector<HTMLButtonElement>("#strip-next-btn");
+  const stripToggleBtn = document.querySelector<HTMLButtonElement>("#strip-toggle");
+  const stripExpandBtn = document.querySelector<HTMLButtonElement>("#strip-expand");
+  const stripCanvas = document.querySelector<HTMLCanvasElement>("#strip-canvas");
   const statusLed = document.querySelector<HTMLElement>("#status-led");
   const trackTitleEl = document.querySelector<HTMLElement>("#track-title");
   const trackArtistEl = document.querySelector<HTMLElement>("#track-artist");
@@ -199,6 +214,7 @@ function setupUI() {
   const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
   const sfxToggleBtn = document.querySelector<HTMLButtonElement>("#sfx-toggle");
+  const pinToggleBtn = document.querySelector<HTMLButtonElement>("#pin-toggle");
   const phosphorToggleBtn = document.querySelector<HTMLButtonElement>("#phosphor-toggle");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
@@ -439,8 +455,105 @@ function setupUI() {
     updateLyricsView(state.position, true);
   });
 
+  const appWindow = getCurrentWindow();
+
+  function applyPinState(pinned: boolean) {
+    state.pinned = pinned;
+    pinToggleBtn?.classList.toggle("is-active", pinned);
+    pinToggleBtn?.setAttribute("aria-pressed", String(pinned));
+    try {
+      localStorage.setItem(PIN_STORAGE_KEY, String(pinned));
+    } catch {
+      // Ignore storage errors
+    }
+    appWindow.setAlwaysOnTop(pinned).catch((err) => {
+      console.error("setAlwaysOnTop failed:", err);
+    });
+  }
+
+  try {
+    applyPinState(localStorage.getItem(PIN_STORAGE_KEY) === "true");
+  } catch {
+    applyPinState(false);
+  }
+
+  pinToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    applyPinState(!state.pinned);
+  });
+
+  async function setTapeStripMode(enable: boolean) {
+    if (state.isStrip === enable) return;
+    if (enable) {
+      state.savedNormalSize = {
+        width: Math.max(520, window.innerWidth || 680),
+        height: Math.max(280, window.innerHeight || 340),
+      };
+      state.isStrip = true;
+      chassis?.classList.add("is-strip");
+      try {
+        await appWindow.setMinSize(new LogicalSize(520, 64));
+        await appWindow.setSize(new LogicalSize(state.savedNormalSize.width, 70));
+      } catch (err) {
+        console.error("Failed to enter Tape Strip mode:", err);
+      }
+    } else {
+      state.isStrip = false;
+      chassis?.classList.remove("is-strip");
+      try {
+        await appWindow.setSize(
+          new LogicalSize(state.savedNormalSize.width, Math.max(280, state.savedNormalSize.height))
+        );
+        await appWindow.setMinSize(new LogicalSize(520, 280));
+      } catch (err) {
+        console.error("Failed to exit Tape Strip mode:", err);
+      }
+      scheduleResize();
+    }
+  }
+
+  stripToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    void setTapeStripMode(true);
+  });
+
+  stripExpandBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    void setTapeStripMode(false);
+  });
+
+  topBar?.addEventListener("dblclick", (e) => {
+    if ((e.target as HTMLElement)?.closest(".controls")) return;
+    playSwitchClick();
+    void setTapeStripMode(true);
+  });
+
+  tapeStrip?.addEventListener("dblclick", (e) => {
+    if ((e.target as HTMLElement)?.closest(".strip-controls")) return;
+    playSwitchClick();
+    void setTapeStripMode(false);
+  });
+
+  stripPrevBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
+    invoke("music_prev").catch((err) => console.error("music_prev failed:", err));
+  });
+
+  stripPlayBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
+    invoke("music_play_pause").catch((err) => console.error("music_play_pause failed:", err));
+  });
+
+  stripNextBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
+    invoke("music_next").catch((err) => console.error("music_next failed:", err));
+  });
+
   closeBtn?.addEventListener("click", () => {
-    getCurrentWindow().close().catch(() => {});
+    appWindow.hide().catch(() => {});
   });
 
   let lastElapsedText = "";
@@ -525,20 +638,21 @@ function setupUI() {
     }
 
     const hasTrack = nextState !== "stopped" && payload.trackName.length > 0;
-    if (trackTitleEl) {
-      trackTitleEl.textContent = hasTrack ? payload.trackName : "NO SIGNAL";
-    }
-    if (trackArtistEl) {
-      trackArtistEl.textContent = hasTrack
-        ? payload.artist || payload.album || "UNKNOWN ARTIST"
-        : "APPLE MUSIC STANDBY";
-    }
+    const displayTitle = hasTrack ? payload.trackName : "NO SIGNAL";
+    const displayArtist = hasTrack
+      ? payload.artist || payload.album || "UNKNOWN ARTIST"
+      : "APPLE MUSIC STANDBY";
+
+    if (trackTitleEl) trackTitleEl.textContent = displayTitle;
+    if (trackArtistEl) trackArtistEl.textContent = displayArtist;
+    if (stripTitleEl) stripTitleEl.textContent = displayTitle;
+    if (stripArtistEl) stripArtistEl.textContent = displayArtist;
     if (playerStateEl) {
       playerStateEl.textContent = nextState.toUpperCase();
     }
-    if (playPauseBtn) {
-      playPauseBtn.textContent = nextState === "playing" ? "❚❚" : "▶";
-    }
+    const playGlyph = nextState === "playing" ? "❚❚" : "▶";
+    if (playPauseBtn) playPauseBtn.textContent = playGlyph;
+    if (stripPlayBtn) stripPlayBtn.textContent = playGlyph;
     if (statusLed) {
       statusLed.classList.toggle("is-playing", nextState === "playing");
       statusLed.classList.toggle("is-paused", nextState === "paused");
@@ -605,6 +719,14 @@ function setupUI() {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+
+  const stripCtx = stripCanvas?.getContext("2d") ?? null;
+  if (stripCanvas && stripCtx) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    stripCanvas.width = Math.floor(120 * dpr);
+    stripCanvas.height = Math.floor(28 * dpr);
+    stripCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
 
   let logicalW = 1;
   let logicalH = 1;
@@ -846,7 +968,26 @@ function setupUI() {
       dbReadoutEl.textContent = `L:${formatDb(targetL)} R:${formatDb(targetR)}`;
     }
 
-    if (canvas && ctx) {
+    if (state.isStrip && stripCtx) {
+      const sw = 120;
+      const sh = 28;
+      stripCtx.clearRect(0, 0, sw, sh);
+      const pal = PHOSPHORS[state.phosphor];
+      const stripBars = 20;
+      const gap = 2;
+      const bw = (sw - gap * (stripBars - 1)) / stripBars;
+      for (let i = 0; i < stripBars; i++) {
+        const binIdx = Math.min(BAR_COUNT - 1, Math.floor((i / stripBars) * BAR_COUNT));
+        const val = state.bins[binIdx];
+        const bh = Math.max(2, val * (sh - 4));
+        stripCtx.fillStyle = val > 0.75 ? pal.hot : pal.primary;
+        stripCtx.globalAlpha = 0.25 + 0.75 * Math.min(1, val * 1.4);
+        stripCtx.fillRect(i * (bw + gap), sh - bh, bw, bh);
+      }
+      stripCtx.globalAlpha = 1;
+    }
+
+    if (!state.isStrip && canvas && ctx) {
       const w = logicalW;
       const h = logicalH;
       ctx.clearRect(0, 0, w, h);

@@ -8,8 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
+use tauri::image::Image;
 use tauri::ipc::Channel;
-use tauri::Emitter;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const FFT_SIZE: usize = 2048;
 const BAND_COUNT: usize = 32;
@@ -662,17 +666,129 @@ fn spawn_fft_loop() {
     });
 }
 
+fn build_tray_icon() -> Image<'static> {
+    const SIZE: usize = 18;
+    let mut rgba = vec![0u8; SIZE * SIZE * 4];
+    // Minimalist 4-bar equalizer template icon (black alpha mask for macOS template tinting)
+    let bars: [(usize, usize, usize); 4] = [
+        (3, 8, 14),
+        (6, 4, 14),
+        (10, 6, 14),
+        (13, 9, 14),
+    ];
+    for (x_start, y_top, y_bot) in bars {
+        for x in x_start..(x_start + 2) {
+            for y in y_top..=y_bot {
+                let idx = (y * SIZE + x) * 4;
+                rgba[idx + 3] = 255;
+            }
+        }
+    }
+    Image::new_owned(rgba, SIZE as u32, SIZE as u32)
+}
+
+fn toggle_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let visible = win.is_visible().unwrap_or(true);
+        if visible {
+            let _ = win.hide();
+        } else {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
+fn trigger_music_action(app: &tauri::AppHandle, script: &'static str) {
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        if let Err(err) = run_music_script(script) {
+            eprintln!("music shortcut action failed: {err}");
+        }
+        let _ = app_handle.emit("music-update", poll_apple_music());
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let sc_toggle = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyK);
+    let sc_play_pause = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
+    let sc_next = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::ArrowRight);
+    let sc_prev = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::ArrowLeft);
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    if shortcut == &sc_toggle {
+                        toggle_main_window(app);
+                    } else if shortcut == &sc_play_pause {
+                        trigger_music_action(app, r#"tell application "Music" to playpause"#);
+                    } else if shortcut == &sc_next {
+                        trigger_music_action(app, r#"tell application "Music" to next track"#);
+                    } else if shortcut == &sc_prev {
+                        trigger_music_action(app, r#"tell application "Music" to previous track"#);
+                    }
+                })
+                .build(),
+        )
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             unsafe {
                 kv84_start_audio_capture();
             }
 
             spawn_fft_loop();
+
+            // System Tray Menu
+            let show_hide = MenuItem::with_id(app, "show_hide", "Show / Hide KV-84", true, None::<&str>)?;
+            let play_pause = MenuItem::with_id(app, "play_pause", "Play / Pause", true, None::<&str>)?;
+            let next_track = MenuItem::with_id(app, "next", "Next Track", true, None::<&str>)?;
+            let prev_track = MenuItem::with_id(app, "prev", "Previous Track", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_hide, &play_pause, &next_track, &prev_track, &sep, &quit])?;
+
+            TrayIconBuilder::new()
+                .icon_templated(build_tray_icon())
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_main_window(tray.app_handle());
+                    }
+                })
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show_hide" => toggle_main_window(app),
+                    "play_pause" => trigger_music_action(app, r#"tell application "Music" to playpause"#),
+                    "next" => trigger_music_action(app, r#"tell application "Music" to next track"#),
+                    "prev" => trigger_music_action(app, r#"tell application "Music" to previous track"#),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // Register global shortcuts (log gracefully if already bound by another app)
+            let gs = app.global_shortcut();
+            for (name, sc) in [
+                ("Cmd+Shift+K", sc_toggle),
+                ("Cmd+Shift+Space", sc_play_pause),
+                ("Cmd+Shift+Right", sc_next),
+                ("Cmd+Shift+Left", sc_prev),
+            ] {
+                if let Err(err) = gs.register(sc) {
+                    eprintln!("[kv-84] Could not register global shortcut {name}: {err}");
+                }
+            }
 
             let app_handle = app.handle().clone();
             thread::spawn(move || loop {
@@ -693,6 +809,12 @@ pub fn run() {
             music_prev,
             music_seek
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            let _ = app_handle.global_shortcut().unregister_all();
+        }
+    });
 }

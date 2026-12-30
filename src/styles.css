@@ -93,6 +93,38 @@ body {
   --reflection-alpha: 0.03;
 }
 
+.chassis[data-theme="silver"] {
+  --chassis-bg: linear-gradient(180deg, #dcd7cc 0%, #beb8ab 100%);
+  --chassis-border: #a6a093;
+  --chassis-text: #534f46;
+  --chassis-text-strong: #1d1b18;
+  --btn-bg: #cbc5b8;
+  --btn-border: #a8a295;
+  --btn-text: #46423a;
+  --btn-active-bg: #1c1a17;
+  --btn-active-text: #ff9f1c;
+  --screen-bg: radial-gradient(ellipse at 50% 48%, #15120d 0%, #0b0a08 68%, #060504 100%);
+  --screen-border: #2a2620;
+  --scanline-alpha: 0.16;
+  --reflection-alpha: 0.04;
+}
+
+.chassis[data-theme="olive"] {
+  --chassis-bg: linear-gradient(180deg, #373d36 0%, #242923 100%);
+  --chassis-border: #485046;
+  --chassis-text: #9aa397;
+  --chassis-text-strong: #e5ebe3;
+  --btn-bg: #2c312b;
+  --btn-border: #434a41;
+  --btn-text: #8c9689;
+  --btn-active-bg: #151814;
+  --btn-active-text: #ff9f1c;
+  --screen-bg: radial-gradient(ellipse at 50% 48%, #111510 0%, #090b08 68%, #050605 100%);
+  --screen-border: #1b2019;
+  --scanline-alpha: 0.2;
+  --reflection-alpha: 0.045;
+}
+
 .chassis[data-phosphor="green"] {
   --screen-bg: radial-gradient(ellipse at 50% 48%, #07180c 0%, #050d07 68%, #030704 100%);
   --led-primary: #39ff14;
@@ -113,6 +145,26 @@ body {
   --btn-active-text: #00e5ff;
 }
 
+.chassis[data-phosphor="ruby"] {
+  --screen-bg: radial-gradient(ellipse at 50% 48%, #1a0707 0%, #0e0505 68%, #070303 100%);
+  --led-primary: #ff453a;
+  --led-secondary: #b91c1c;
+  --led-hot: #ffb347;
+  --led-dim: rgba(255, 69, 58, 0.24);
+  --led-glow: rgba(255, 69, 58, 0.48);
+  --btn-active-text: #ff453a;
+}
+
+.chassis[data-phosphor="violet"] {
+  --screen-bg: radial-gradient(ellipse at 50% 48%, #16091e 0%, #0b0610 68%, #060309 100%);
+  --led-primary: #e056fd;
+  --led-secondary: #86198f;
+  --led-hot: #ff4d1c;
+  --led-dim: rgba(224, 86, 253, 0.24);
+  --led-glow: rgba(224, 86, 253, 0.48);
+  --btn-active-text: #e056fd;
+}
+
 .chassis[data-phosphor="mono"] {
   --screen-bg: radial-gradient(ellipse at 50% 48%, #161618 0%, #0a0a0c 68%, #050507 100%);
   --led-primary: #fafafa;
@@ -123,8 +175,9 @@ body {
   --btn-active-text: #fafafa;
 }
 
-.chassis[data-theme="light"]::before {
-  opacity: 0.02;
+.chassis[data-theme="light"]::before,
+.chassis[data-theme="silver"]::before {
+  opacity: 0.025;
 }
 
 /* Minimalist corner screws */
@@ -151,13 +204,15 @@ body {
   transform: translateY(-50%) rotate(-30deg);
 }
 
-.chassis[data-theme="light"] .screw {
+.chassis[data-theme="light"] .screw,
+.chassis[data-theme="silver"] .screw {
   background: radial-gradient(circle at 35% 35%, #d6d6d8 0%, #a8a8ac 80%);
   border-color: rgba(0, 0, 0, 0.18);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
-.chassis[data-theme="light"] .screw::after {
+.chassis[data-theme="light"] .screw::after,
+.chassis[data-theme="silver"] .screw::after {
   background: rgba(0, 0, 0, 0.25);
 }
 
@@ -229,7 +284,7 @@ body {
   white-space: nowrap;
   font-size: 9px;
   letter-spacing: 0.14em;
-  opacity: 0.65;
+  opacity: 0.78;
 }
 
 @media (max-width: 640px) {
@@ -320,6 +375,7 @@ body {
 }
 
 .phosphor-btn {
+  background: var(--btn-active-bg);
   color: var(--btn-active-text);
 }
 
@@ -348,11 +404,20 @@ body {
 .list-btn:hover,
 .sfx-btn:hover,
 .pin-btn:hover,
-.phosphor-btn:hover,
 .theme-btn:hover,
 .strip-btn:hover,
 .close-btn:hover {
   color: var(--chassis-text-strong);
+}
+
+.mode-btn.is-active:hover,
+.lyr-btn.is-active:hover,
+.list-btn.is-active:hover,
+.sfx-btn.is-active:hover,
+.pin-btn.is-active:hover,
+.phosphor-btn:hover {
+  color: var(--btn-active-text);
+  filter: brightness(1.15);
 }
 
 .oled-bezel {
@@ -508,9 +573,9 @@ body {
   letter-spacing: 0.08em;
   padding: 3px 5px;
   border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--led-dim);
   color: var(--led-primary);
-  opacity: 0.82;
+  opacity: 0.85;
 }
 
 .clip-dot {

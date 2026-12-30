@@ -6,7 +6,16 @@ import { isSfxEnabled, playSwitchClick, playTransportClick, setSfxEnabled } from
 
 type VisualizerMode = "BARS" | "WAVE" | "DOTS" | "VU";
 type PlayerState = "playing" | "paused" | "stopped";
-type PhosphorPresetKey = "amber" | "green" | "blue" | "mono";
+type ChassisThemeKey = "dark" | "light" | "silver" | "olive";
+type PhosphorPresetKey = "amber" | "green" | "blue" | "ruby" | "violet" | "mono";
+
+const CHASSIS_ORDER: ChassisThemeKey[] = ["dark", "light", "silver", "olive"];
+const CHASSIS_LABELS: Record<ChassisThemeKey, string> = {
+  dark: "DARK",
+  light: "OP-1",
+  silver: "70S",
+  olive: "FIELD",
+};
 
 interface PhosphorPalette {
   key: PhosphorPresetKey;
@@ -20,7 +29,7 @@ interface PhosphorPalette {
   bulbOuter: string;
 }
 
-const PHOSPHOR_ORDER: PhosphorPresetKey[] = ["amber", "green", "blue", "mono"];
+const PHOSPHOR_ORDER: PhosphorPresetKey[] = ["amber", "green", "blue", "ruby", "violet", "mono"];
 const PHOSPHORS: Record<PhosphorPresetKey, PhosphorPalette> = {
   amber: {
     key: "amber",
@@ -54,6 +63,28 @@ const PHOSPHORS: Record<PhosphorPresetKey, PhosphorPalette> = {
     rgb: [0, 229, 255],
     bulbInner: "rgba(0, 229, 255, 0.14)",
     bulbOuter: "rgba(4, 15, 20, 0.88)",
+  },
+  ruby: {
+    key: "ruby",
+    label: "RUBY",
+    primary: "#ff453a",
+    mid: "#ff6961",
+    secondary: "#991b1b",
+    hot: "#ffb347",
+    rgb: [255, 69, 58],
+    bulbInner: "rgba(255, 69, 58, 0.15)",
+    bulbOuter: "rgba(22, 6, 6, 0.88)",
+  },
+  violet: {
+    key: "violet",
+    label: "UV",
+    primary: "#e056fd",
+    mid: "#eb80ff",
+    secondary: "#86198f",
+    hot: "#ff4d1c",
+    rgb: [224, 86, 253],
+    bulbInner: "rgba(224, 86, 253, 0.15)",
+    bulbOuter: "rgba(18, 6, 24, 0.88)",
   },
   mono: {
     key: "mono",
@@ -121,9 +152,12 @@ interface ArtworkUpdate {
 const BAR_COUNT = 32;
 const STANDBY_TIMEOUT_MS = 60_000;
 const PIN_STORAGE_KEY = "kv84-pin";
+const THEME_STORAGE_KEY = "kv84-theme";
+const PHOSPHOR_STORAGE_KEY = "kv84-phosphor";
 
 const state = {
   mode: "BARS" as VisualizerMode,
+  theme: "dark" as ChassisThemeKey,
   phosphor: "amber" as PhosphorPresetKey,
   playerState: "stopped" as PlayerState,
   duration: 0,
@@ -383,12 +417,47 @@ function setupUI() {
     });
   });
 
+  function applyChassisTheme(theme: ChassisThemeKey) {
+    state.theme = theme;
+    if (chassis) chassis.dataset.theme = theme;
+    if (themeToggle) themeToggle.textContent = CHASSIS_LABELS[theme];
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function applyPhosphorPreset(preset: PhosphorPresetKey) {
+    state.phosphor = preset;
+    if (chassis) chassis.dataset.phosphor = preset;
+    if (phosphorToggleBtn) phosphorToggleBtn.textContent = PHOSPHORS[preset].label;
+    try {
+      localStorage.setItem(PHOSPHOR_STORAGE_KEY, preset);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  try {
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) as ChassisThemeKey | null;
+    if (savedTheme && CHASSIS_ORDER.includes(savedTheme)) {
+      applyChassisTheme(savedTheme);
+    }
+    const savedPhosphor = localStorage.getItem(PHOSPHOR_STORAGE_KEY) as PhosphorPresetKey | null;
+    if (savedPhosphor && PHOSPHOR_ORDER.includes(savedPhosphor)) {
+      applyPhosphorPreset(savedPhosphor);
+      renderDitheredArtwork();
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
   themeToggle?.addEventListener("click", () => {
-    if (!chassis) return;
     playSwitchClick();
-    const isLight = chassis.dataset.theme === "light";
-    chassis.dataset.theme = isLight ? "dark" : "light";
-    themeToggle.textContent = isLight ? "OP-1" : "DARK";
+    const idx = CHASSIS_ORDER.indexOf(state.theme);
+    const next = CHASSIS_ORDER[(idx + 1) % CHASSIS_ORDER.length];
+    applyChassisTheme(next);
     rebuildVisualCaches();
   });
 
@@ -396,9 +465,7 @@ function setupUI() {
     playSwitchClick();
     const idx = PHOSPHOR_ORDER.indexOf(state.phosphor);
     const next = PHOSPHOR_ORDER[(idx + 1) % PHOSPHOR_ORDER.length];
-    state.phosphor = next;
-    if (chassis) chassis.dataset.phosphor = next;
-    phosphorToggleBtn.textContent = PHOSPHORS[next].label;
+    applyPhosphorPreset(next);
     rebuildVisualCaches();
     renderDitheredArtwork();
   });

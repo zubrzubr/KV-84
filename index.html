@@ -45,8 +45,11 @@
       </header>
 
       <main class="oled-bezel">
-        <section class="oled-screen" aria-live="polite">
+        <section class="oled-screen is-warming" id="oled-screen" aria-live="polite">
           <div class="glass-overlay" aria-hidden="true"></div>
+          <div class="crt-warmup" id="crt-warmup" aria-hidden="true">
+            <span class="crt-beam"></span>
+          </div>
           <div class="oled-header">
             <div class="header-left">
               <div class="artwork-frame" title="1-bit dithered album artwork">
@@ -108,8 +111,26 @@
         </section>
       </main>
 
+      <div class="chassis-serial" aria-hidden="true">MOD. KV-84  //  SER. NO. 0042</div>
+
       <div class="tape-strip" id="tape-strip" data-tauri-drag-region>
         <div class="strip-oled" data-tauri-drag-region>
+          <div class="strip-reels" id="strip-reels" aria-hidden="true">
+            <svg class="reel-svg" viewBox="0 0 16 16" width="14" height="14">
+              <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+              <circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.1" />
+              <line x1="8" y1="2.2" x2="8" y2="5.8" stroke="currentColor" stroke-width="1.1" />
+              <line x1="3" y1="10.9" x2="6.1" y2="9.1" stroke="currentColor" stroke-width="1.1" />
+              <line x1="13" y1="10.9" x2="9.9" y2="9.1" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+            <svg class="reel-svg" viewBox="0 0 16 16" width="14" height="14">
+              <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+              <circle cx="8" cy="8" r="1.8" fill="none" stroke="currentColor" stroke-width="1.1" />
+              <line x1="8" y1="2.2" x2="8" y2="5.8" stroke="currentColor" stroke-width="1.1" />
+              <line x1="3" y1="10.9" x2="6.1" y2="9.1" stroke="currentColor" stroke-width="1.1" />
+              <line x1="13" y1="10.9" x2="9.9" y2="9.1" stroke="currentColor" stroke-width="1.1" />
+            </svg>
+          </div>
           <div class="strip-meta" data-tauri-drag-region>
             <div class="strip-title" id="strip-title">NO SIGNAL</div>
             <div class="strip-artist" id="strip-artist">APPLE MUSIC STANDBY</div>

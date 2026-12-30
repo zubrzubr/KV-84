@@ -219,6 +219,7 @@ function setupUI() {
   const topBar = document.querySelector<HTMLElement>(".top-bar");
   const oledScreen = document.querySelector<HTMLElement>(".oled-screen");
   const tapeStrip = document.querySelector<HTMLElement>("#tape-strip");
+  const stripReelsEl = document.querySelector<HTMLElement>("#strip-reels");
   const stripTitleEl = document.querySelector<HTMLElement>("#strip-title");
   const stripArtistEl = document.querySelector<HTMLElement>("#strip-artist");
   const stripPrevBtn = document.querySelector<HTMLButtonElement>("#strip-prev-btn");
@@ -594,6 +595,23 @@ function setupUI() {
 
   const appWindow = getCurrentWindow();
 
+  function triggerWarmup() {
+    if (!oledScreen) return;
+    oledScreen.classList.remove("is-warming");
+    void oledScreen.offsetWidth;
+    oledScreen.classList.add("is-warming");
+  }
+
+  let wasHidden = false;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      wasHidden = true;
+    } else if (wasHidden && document.visibilityState === "visible") {
+      wasHidden = false;
+      triggerWarmup();
+    }
+  });
+
   function applyPinState(pinned: boolean) {
     state.pinned = pinned;
     pinToggleBtn?.classList.toggle("is-active", pinned);
@@ -790,6 +808,7 @@ function setupUI() {
     const playGlyph = nextState === "playing" ? "❚❚" : "▶";
     if (playPauseBtn) playPauseBtn.textContent = playGlyph;
     if (stripPlayBtn) stripPlayBtn.textContent = playGlyph;
+    stripReelsEl?.classList.toggle("is-playing", nextState === "playing");
     if (statusLed) {
       statusLed.classList.toggle("is-playing", nextState === "playing");
       statusLed.classList.toggle("is-paused", nextState === "paused");

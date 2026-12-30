@@ -17,7 +17,9 @@
         "title": "kv-84",
         "width": 680,
         "height": 340,
-        "resizable": false,
+        "minWidth": 520,
+        "minHeight": 280,
+        "resizable": true,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": false

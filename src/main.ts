@@ -89,6 +89,7 @@ function setupUI() {
   const modeButtons = document.querySelectorAll<HTMLButtonElement>(".mode-btn");
   const themeToggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   const closeBtn = document.querySelector<HTMLButtonElement>("#close-btn");
+  const canvasWrap = document.querySelector<HTMLElement>(".canvas-wrap");
   const canvas = document.querySelector<HTMLCanvasElement>("#visualizer-canvas");
 
   prevBtn?.addEventListener("click", () => {
@@ -293,7 +294,7 @@ function setupUI() {
 
   function resizeCanvas() {
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    const rect = (canvasWrap ?? canvas).getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     canvas.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -301,6 +302,10 @@ function setupUI() {
   }
 
   resizeCanvas();
+  if (canvasWrap && typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => resizeCanvas());
+    observer.observe(canvasWrap);
+  }
   window.addEventListener("resize", resizeCanvas);
 
   let lastFrame = performance.now();
@@ -414,7 +419,7 @@ function setupUI() {
       } else {
         const colW = w / BAR_COUNT;
         const rowH = h / DOT_ROWS;
-        const radius = Math.min(colW, rowH) * 0.26;
+        const radius = Math.max(1.2, Math.min(colW, rowH) * 0.26);
         ctx.shadowColor = glowColor;
 
         for (let i = 0; i < BAR_COUNT; i++) {

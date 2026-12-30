@@ -800,63 +800,24 @@ function setupUI() {
 
   let logicalW = 1;
   let logicalH = 1;
+  let activeDpr = 1;
   let cachedGrad: CanvasGradient | null = null;
-  let pendingResizeRaf = 0;
+  let resizeDebounceTimer = 0;
 
-  function rebuildVisualCaches() {
-    if (!ctx) return;
-    const pal = PHOSPHORS[state.phosphor];
-    const grad = ctx.createLinearGradient(0, logicalH, 0, 0);
-    grad.addColorStop(0, pal.secondary);
-    grad.addColorStop(0.55, pal.mid);
-    grad.addColorStop(0.78, pal.primary);
-    grad.addColorStop(1, pal.hot);
-    cachedGrad = grad;
-  }
+  // Offscreen cache for static VU dial background (eliminates per-frame gradients & text)
+  const vuBgCanvas = document.createElement("canvas");
+  const vuBgCtx = vuBgCanvas.getContext("2d");
+  let vuBgValid = false;
 
-  function resizeCanvas() {
-    if (!canvas || !ctx) return;
-    const rect = (canvasWrap ?? canvas).getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const nextW = Math.max(1, Math.floor(rect.width * dpr));
-    const nextH = Math.max(1, Math.floor(rect.height * dpr));
-    if (nextW === canvas.width && nextH === canvas.height && cachedGrad) {
-      return;
-    }
-    logicalW = Math.max(1, rect.width);
-    logicalH = Math.max(1, rect.height);
-    canvas.width = nextW;
-    canvas.height = nextH;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rebuildVisualCaches();
-  }
-
-  function scheduleResize() {
-    if (pendingResizeRaf) return;
-    pendingResizeRaf = requestAnimationFrame(() => {
-      pendingResizeRaf = 0;
-      resizeCanvas();
-    });
-  }
-
-  resizeCanvas();
-  if (canvasWrap && typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(() => scheduleResize());
-    observer.observe(canvasWrap);
-  }
-  window.addEventListener("resize", scheduleResize);
-
-  function drawVUMeter(
+  function renderVuDialBackground(
     c: CanvasRenderingContext2D,
     x: number,
     y: number,
     w: number,
     h: number,
     label: string,
-    needlePos: number,
     pal: PhosphorPalette
   ) {
-    // Dial housing
     c.save();
     c.fillStyle = "rgba(8, 7, 6, 0.72)";
     c.strokeStyle = "rgba(255, 255, 255, 0.1)";
@@ -866,7 +827,6 @@ function setupUI() {
     c.fill();
     c.stroke();
 
-    // Warm vintage bulb backlight
     const cx = x + w * 0.5;
     const pivotY = y + h * 1.12;
     const bulbGrad = c.createRadialGradient(cx, y + h * 0.52, 2, cx, y + h * 0.52, w * 0.56);
@@ -880,7 +840,6 @@ function setupUI() {
     const endAngle = -Math.PI * 0.5 + 0.74;
     const zeroAngle = startAngle + (endAngle - startAngle) * 0.76;
 
-    // Main scale arc
     c.beginPath();
     c.arc(cx, pivotY, arcRadius, startAngle, zeroAngle);
     c.strokeStyle = pal.primary;
@@ -888,7 +847,6 @@ function setupUI() {
     c.lineWidth = 1.4;
     c.stroke();
 
-    // Red danger / clipping zone (0 to +3 dB)
     c.beginPath();
     c.arc(cx, pivotY, arcRadius, zeroAngle, endAngle);
     c.strokeStyle = pal.hot;
@@ -896,7 +854,6 @@ function setupUI() {
     c.lineWidth = 2.4;
     c.stroke();
 
-    // Ticks & calibration labels
     c.font = `600 ${Math.max(7, Math.min(10, Math.floor(h * 0.085)))}px "JetBrains Mono", monospace`;
     c.textAlign = "center";
     c.textBaseline = "middle";
@@ -922,13 +879,91 @@ function setupUI() {
       c.fillText(tick.label, cx + cos * labelR, pivotY + sin * labelR);
     }
 
-    // Channel & VU label
     c.fillStyle = pal.primary;
     c.globalAlpha = 0.55;
     c.font = `700 ${Math.max(9, Math.min(13, Math.floor(h * 0.11)))}px "JetBrains Mono", monospace`;
     c.fillText(`${label}  VU`, cx, y + h * 0.74);
+    c.restore();
+  }
 
-    // Mechanical needle (with subtle offset shadow)
+  function rebuildVisualCaches() {
+    if (!ctx) return;
+    const pal = PHOSPHORS[state.phosphor];
+    const grad = ctx.createLinearGradient(0, logicalH, 0, 0);
+    grad.addColorStop(0, pal.secondary);
+    grad.addColorStop(0.55, pal.mid);
+    grad.addColorStop(0.78, pal.primary);
+    grad.addColorStop(1, pal.hot);
+    cachedGrad = grad;
+
+    if (vuBgCtx && logicalW > 1 && logicalH > 1) {
+      vuBgCanvas.width = Math.max(1, Math.floor(logicalW * activeDpr));
+      vuBgCanvas.height = Math.max(1, Math.floor(logicalH * activeDpr));
+      vuBgCtx.setTransform(activeDpr, 0, 0, activeDpr, 0, 0);
+      vuBgCtx.clearRect(0, 0, logicalW, logicalH);
+      const gap = 10;
+      const meterW = (logicalW - gap) * 0.5;
+      renderVuDialBackground(vuBgCtx, 0, 2, meterW, logicalH - 4, "L", pal);
+      renderVuDialBackground(vuBgCtx, meterW + gap, 2, meterW, logicalH - 4, "R", pal);
+      vuBgValid = true;
+    } else {
+      vuBgValid = false;
+    }
+  }
+
+  function resizeCanvas() {
+    if (!canvas || !ctx) return;
+    const rect = (canvasWrap ?? canvas).getBoundingClientRect();
+    const rawDpr = window.devicePixelRatio || 1;
+    // Cap DPR to keep WebKit 60fps on large/tall windows
+    const area = rect.width * rect.height;
+    const dpr = area > 260_000 ? 1 : Math.min(rawDpr, 2);
+    const nextW = Math.max(1, Math.floor(rect.width * dpr));
+    const nextH = Math.max(1, Math.floor(rect.height * dpr));
+    if (nextW === canvas.width && nextH === canvas.height && cachedGrad) {
+      return;
+    }
+    logicalW = Math.max(1, rect.width);
+    logicalH = Math.max(1, rect.height);
+    activeDpr = dpr;
+    canvas.width = nextW;
+    canvas.height = nextH;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rebuildVisualCaches();
+  }
+
+  function scheduleResize() {
+    if (resizeDebounceTimer) {
+      window.clearTimeout(resizeDebounceTimer);
+    }
+    resizeDebounceTimer = window.setTimeout(() => {
+      resizeDebounceTimer = 0;
+      resizeCanvas();
+    }, 90);
+  }
+
+  resizeCanvas();
+  if (canvasWrap && typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => scheduleResize());
+    observer.observe(canvasWrap);
+  }
+  window.addEventListener("resize", scheduleResize);
+
+  function drawVUNeedle(
+    c: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    needlePos: number,
+    pal: PhosphorPalette
+  ) {
+    const cx = x + w * 0.5;
+    const pivotY = y + h * 1.12;
+    const arcRadius = Math.min(w * 0.43, h * 0.86);
+    const startAngle = -Math.PI * 0.5 - 0.74;
+    const endAngle = -Math.PI * 0.5 + 0.74;
+
     const clamped = Math.min(1.03, Math.max(0, needlePos));
     const needleAngle = startAngle + (endAngle - startAngle) * clamped;
     const needleLen = arcRadius + 4;
@@ -939,7 +974,6 @@ function setupUI() {
     c.moveTo(cx + 2, pivotY);
     c.lineTo(nx + 2, ny + 2);
     c.strokeStyle = "rgba(0, 0, 0, 0.55)";
-    c.globalAlpha = 1;
     c.lineWidth = 2.2;
     c.stroke();
 
@@ -950,12 +984,10 @@ function setupUI() {
     c.lineWidth = 1.6;
     c.stroke();
 
-    // Pivot cap
     c.beginPath();
     c.arc(cx, pivotY - 2, 4, 0, Math.PI * 2);
     c.fillStyle = pal.secondary;
     c.fill();
-    c.restore();
   }
 
   let lastFrame = performance.now();
@@ -1136,35 +1168,59 @@ function setupUI() {
         const hotThreshold = Math.max(1, rows - Math.max(2, Math.round(rows * 0.2)));
         const midThreshold = Math.max(1, Math.floor(rows * 0.28));
 
+        // Batch into 4 paths (unlit, bottom, mid, hot) instead of 500+ individual fill() calls
+        ctx.fillStyle = pal.secondary;
+        ctx.globalAlpha = 0.09;
+        ctx.beginPath();
         for (let i = 0; i < BAR_COUNT; i++) {
           const litRows = Math.round(state.bins[i] * rows);
           const peakRow = state.peaks[i] > 0.04
             ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
             : -1;
-
+          const cx = i * cellSize + cellSize * 0.5;
           for (let r = 0; r < rows; r++) {
-            const isLit = r < litRows;
-            const isPeak = r === peakRow && peakRow >= litRows;
-            const cx = i * cellSize + cellSize * 0.5;
+            if (r < litRows || r === peakRow) continue;
             const cy = h - (r * cellSize + cellSize * 0.5);
-
-            let dotColor = pal.secondary;
-            if (r >= hotThreshold) dotColor = pal.hot;
-            else if (r >= midThreshold) dotColor = pal.mid;
-
-            ctx.beginPath();
+            ctx.moveTo(cx + radius, cy);
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-            ctx.fillStyle = dotColor;
-            ctx.globalAlpha = isPeak ? 0.95 : isLit ? 0.92 : 0.09;
-            ctx.fill();
           }
+        }
+        ctx.fill();
+
+        const bands: [number, number, string][] = [
+          [0, midThreshold, pal.secondary],
+          [midThreshold, hotThreshold, pal.mid],
+          [hotThreshold, rows, pal.hot],
+        ];
+        ctx.globalAlpha = 0.92;
+        for (const [rMin, rMax, color] of bands) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          for (let i = 0; i < BAR_COUNT; i++) {
+            const litRows = Math.round(state.bins[i] * rows);
+            const peakRow = state.peaks[i] > 0.04
+              ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
+              : -1;
+            const cx = i * cellSize + cellSize * 0.5;
+            for (let r = rMin; r < rMax; r++) {
+              if (!(r < litRows || r === peakRow)) continue;
+              const cy = h - (r * cellSize + cellSize * 0.5);
+              ctx.moveTo(cx + radius, cy);
+              ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            }
+          }
+          ctx.fill();
         }
         ctx.globalAlpha = 1;
       } else {
+        if (!vuBgValid) rebuildVisualCaches();
+        if (vuBgValid) {
+          ctx.drawImage(vuBgCanvas, 0, 0, w, h);
+        }
         const gap = 10;
         const meterW = (w - gap) * 0.5;
-        drawVUMeter(ctx, 0, 2, meterW, h - 4, "L", state.vuLeft.pos, pal);
-        drawVUMeter(ctx, meterW + gap, 2, meterW, h - 4, "R", state.vuRight.pos, pal);
+        drawVUNeedle(ctx, 0, 2, meterW, h - 4, state.vuLeft.pos, pal);
+        drawVUNeedle(ctx, meterW + gap, 2, meterW, h - 4, state.vuRight.pos, pal);
       }
     }
 

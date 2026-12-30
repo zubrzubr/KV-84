@@ -387,23 +387,7 @@ body {
   overflow: hidden;
 }
 
-/* Subtle scanline mask (lightweight for WebKit compositing) */
-.oled-screen::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    rgba(255, 165, 40, 0.025) 0px,
-    rgba(255, 165, 40, 0.025) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-}
-
-/* Recessed glass overlay: warm vignette, faint scanlines, diagonal reflection */
+/* Single combined recessed glass overlay (reflection + scanlines + vignette) */
 .glass-overlay {
   position: absolute;
   inset: 0;

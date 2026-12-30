@@ -20,6 +20,17 @@ interface SpectrumPayload {
   bands: number[];
 }
 
+interface LyricLine {
+  time: number;
+  text: string;
+}
+
+interface LyricsUpdate {
+  trackKey: string;
+  lines: LyricLine[];
+  plainLyrics: string | null;
+}
+
 const BAR_COUNT = 32;
 const DOT_ROWS = 8;
 
@@ -32,6 +43,9 @@ const state = {
   amplitude: 0,
   liveAudioActive: false,
   isScrubbing: false,
+  lyricsEnabled: true,
+  lyricsLines: [] as LyricLine[],
+  lastLyricIndex: -2,
   liveBins: new Float32Array(BAR_COUNT),
   bins: new Float32Array(BAR_COUNT),
   peaks: new Float32Array(BAR_COUNT),
@@ -60,6 +74,11 @@ function setupUI() {
   const trackArtistEl = document.querySelector<HTMLElement>("#track-artist");
   const playerStateEl = document.querySelector<HTMLElement>("#player-state");
   const permBadgeEl = document.querySelector<HTMLElement>("#perm-badge");
+  const noLyricsBadgeEl = document.querySelector<HTMLElement>("#no-lyrics-badge");
+  const lyricsBarEl = document.querySelector<HTMLElement>("#lyrics-bar");
+  const lyricActiveEl = document.querySelector<HTMLElement>("#lyric-active");
+  const lyricNextEl = document.querySelector<HTMLElement>("#lyric-next");
+  const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
   const progressTrackEl = document.querySelector<HTMLElement>("#progress-track");
@@ -98,6 +117,57 @@ function setupUI() {
     const isLight = chassis.dataset.theme === "light";
     chassis.dataset.theme = isLight ? "dark" : "light";
     themeToggle.textContent = isLight ? "OP-1" : "DARK";
+  });
+
+  function updateLyricsView(currentPos: number, force = false) {
+    const hasSynced = state.lyricsLines.length > 0;
+    const hasTrack = state.playerState !== "stopped";
+
+    if (noLyricsBadgeEl) {
+      noLyricsBadgeEl.hidden = !(state.lyricsEnabled && hasTrack && !hasSynced);
+    }
+
+    if (!lyricsBarEl || !lyricActiveEl || !lyricNextEl) return;
+
+    const showBar = state.lyricsEnabled && hasSynced && hasTrack;
+    if (lyricsBarEl.hidden === showBar) {
+      lyricsBarEl.hidden = !showBar;
+      resizeCanvas();
+    }
+    if (!showBar) {
+      state.lastLyricIndex = -2;
+      return;
+    }
+
+    let activeIdx = -1;
+    for (let i = 0; i < state.lyricsLines.length; i++) {
+      if (state.lyricsLines[i].time <= currentPos + 0.15) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+
+    if (!force && activeIdx === state.lastLyricIndex) return;
+    state.lastLyricIndex = activeIdx;
+
+    const activeText = activeIdx >= 0 ? state.lyricsLines[activeIdx].text : "•••";
+    const nextText =
+      activeIdx + 1 < state.lyricsLines.length ? state.lyricsLines[activeIdx + 1].text : "";
+
+    lyricActiveEl.classList.add("is-fading");
+    requestAnimationFrame(() => {
+      lyricActiveEl.textContent = activeText;
+      lyricNextEl.textContent = nextText;
+      lyricActiveEl.classList.remove("is-fading");
+    });
+  }
+
+  lyricsToggleBtn?.addEventListener("click", () => {
+    state.lyricsEnabled = !state.lyricsEnabled;
+    lyricsToggleBtn.classList.toggle("is-active", state.lyricsEnabled);
+    lyricsToggleBtn.setAttribute("aria-pressed", String(state.lyricsEnabled));
+    updateLyricsView(state.position, true);
   });
 
   closeBtn?.addEventListener("click", () => {
@@ -183,12 +253,21 @@ function setupUI() {
     if (!state.isScrubbing) {
       renderProgress(state.position, state.duration);
     }
+    updateLyricsView(state.position);
   }
 
   listen<MusicUpdate>("music-update", (event) => {
     applyMusicUpdate(event.payload);
   }).catch((err) => {
     console.error("Failed to listen for music-update:", err);
+  });
+
+  listen<LyricsUpdate>("lyrics-update", (event) => {
+    state.lyricsLines = Array.isArray(event.payload.lines) ? event.payload.lines : [];
+    state.lastLyricIndex = -2;
+    updateLyricsView(state.position, true);
+  }).catch((err) => {
+    console.error("Failed to listen for lyrics-update:", err);
   });
 
   const spectrumChannel = new Channel<SpectrumPayload>();
@@ -232,7 +311,9 @@ function setupUI() {
 
     if (!state.isScrubbing && state.playerState === "playing" && state.duration > 0) {
       const elapsedSinceUpdate = (now - state.lastUpdateMs) / 1000;
-      renderProgress(state.position + elapsedSinceUpdate, state.duration);
+      const livePos = state.position + elapsedSinceUpdate;
+      renderProgress(livePos, state.duration);
+      updateLyricsView(livePos);
     }
 
     const isPlaying = state.playerState === "playing";

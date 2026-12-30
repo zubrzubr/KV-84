@@ -205,6 +205,7 @@ body {
 
 .transport-btn,
 .mode-btn,
+.lyr-btn,
 .theme-btn,
 .close-btn {
   font-family: var(--font-mono);
@@ -248,10 +249,16 @@ body {
   color: var(--btn-active-text);
 }
 
+.lyr-btn,
 .theme-btn {
   padding: 4px 7px;
   border: 1px solid var(--btn-border);
   border-radius: 5px;
+}
+
+.lyr-btn.is-active {
+  background: var(--btn-active-bg);
+  color: var(--btn-active-text);
 }
 
 .close-btn {
@@ -267,6 +274,7 @@ body {
 
 .transport-btn:hover,
 .mode-btn:hover,
+.lyr-btn:hover,
 .theme-btn:hover,
 .close-btn:hover {
   color: var(--chassis-text-strong);
@@ -387,7 +395,8 @@ body {
   gap: 6px;
 }
 
-.perm-badge {
+.perm-badge,
+.lyrics-badge {
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -396,6 +405,57 @@ body {
   border: 1px solid rgba(255, 77, 28, 0.35);
   color: var(--led-hot);
   opacity: 0.85;
+}
+
+.lyrics-badge {
+  border-color: var(--led-dim);
+  color: var(--led-primary);
+  opacity: 0.6;
+}
+
+.lyrics-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 4px 0 2px;
+  border-top: 1px solid rgba(255, 159, 28, 0.1);
+}
+
+.lyrics-bar[hidden] {
+  display: none;
+}
+
+.lyric-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.lyric-line.is-active {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--led-primary);
+  text-shadow:
+    0 0 8px var(--led-glow),
+    0 0 14px var(--led-dim);
+}
+
+.lyric-line.is-next {
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--led-primary);
+  opacity: 0.42;
+  min-height: 13px;
+}
+
+.lyric-line.is-fading {
+  opacity: 0.18;
+  transform: translateY(2px);
 }
 
 .state-badge {

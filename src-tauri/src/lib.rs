@@ -1,5 +1,7 @@
 use rustfft::{num_complex::Complex, FftPlanner};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering as CmpOrdering;
+use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -79,6 +81,189 @@ pub extern "C" fn kv84_on_capture_status(status: i32) {
     let active = status == 1;
     engine.capturing.store(active, Ordering::Relaxed);
     engine.permission_denied.store(!active, Ordering::Relaxed);
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LyricLine {
+    time: f64,
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LyricsUpdate {
+    track_key: String,
+    lines: Vec<LyricLine>,
+    plain_lyrics: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LrcLibResponse {
+    synced_lyrics: Option<String>,
+    plain_lyrics: Option<String>,
+}
+
+static LYRICS_CACHE: OnceLock<Mutex<HashMap<String, LyricsUpdate>>> = OnceLock::new();
+static CURRENT_TRACK_KEY: OnceLock<Mutex<String>> = OnceLock::new();
+
+fn lyrics_cache() -> &'static Mutex<HashMap<String, LyricsUpdate>> {
+    LYRICS_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn current_track_key() -> &'static Mutex<String> {
+    CURRENT_TRACK_KEY.get_or_init(|| Mutex::new(String::new()))
+}
+
+fn parse_lrc(raw: &str) -> Vec<LyricLine> {
+    let mut lines = Vec::new();
+    for line in raw.lines() {
+        let mut rest = line.trim();
+        let mut timestamps = Vec::new();
+
+        while rest.starts_with('[') {
+            let Some(close_idx) = rest.find(']') else {
+                break;
+            };
+            let tag = &rest[1..close_idx];
+            if let Some((mm_str, ss_str)) = tag.split_once(':') {
+                if let (Ok(mm), Ok(ss)) = (mm_str.trim().parse::<u64>(), ss_str.trim().parse::<f64>()) {
+                    if ss.is_finite() && ss >= 0.0 {
+                        timestamps.push(mm as f64 * 60.0 + ss);
+                        rest = rest[close_idx + 1..].trim_start();
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+
+        let text = rest.trim();
+        if !timestamps.is_empty() && !text.is_empty() {
+            for time in timestamps {
+                lines.push(LyricLine {
+                    time,
+                    text: text.to_string(),
+                });
+            }
+        }
+    }
+
+    lines.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(CmpOrdering::Equal));
+    lines
+}
+
+fn url_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn handle_track_lyrics(app: &tauri::AppHandle, music: &MusicUpdate) {
+    let track_key = if music.player_state == "stopped" || music.track_name.is_empty() {
+        String::new()
+    } else {
+        format!("{}::{}", music.artist.trim(), music.track_name.trim())
+    };
+
+    let changed = if let Ok(mut guard) = current_track_key().lock() {
+        if *guard == track_key {
+            false
+        } else {
+            *guard = track_key.clone();
+            true
+        }
+    } else {
+        false
+    };
+
+    if !changed {
+        return;
+    }
+
+    if track_key.is_empty() {
+        let _ = app.emit(
+            "lyrics-update",
+            LyricsUpdate {
+                track_key: String::new(),
+                lines: Vec::new(),
+                plain_lyrics: None,
+            },
+        );
+        return;
+    }
+
+    if let Ok(cache) = lyrics_cache().lock() {
+        if let Some(cached) = cache.get(&track_key) {
+            let _ = app.emit("lyrics-update", cached.clone());
+            return;
+        }
+    }
+
+    let app_handle = app.clone();
+    let artist = music.artist.trim().to_string();
+    let track_name = music.track_name.trim().to_string();
+    let duration = music.duration;
+
+    tauri::async_runtime::spawn(async move {
+        let mut update = LyricsUpdate {
+            track_key: track_key.clone(),
+            lines: Vec::new(),
+            plain_lyrics: None,
+        };
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(6))
+            .user_agent("kv-84/0.1.0")
+            .build();
+
+        if let Ok(client) = client {
+            let mut url = format!(
+                "https://lrclib.net/api/get?artist_name={}&track_name={}",
+                url_encode(&artist),
+                url_encode(&track_name)
+            );
+            if duration.is_finite() && duration > 0.0 {
+                url.push_str(&format!("&duration={}", duration.round() as u64));
+            }
+
+            if let Ok(resp) = client.get(&url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(data) = resp.json::<LrcLibResponse>().await {
+                        if let Some(synced) = data.synced_lyrics {
+                            update.lines = parse_lrc(&synced);
+                        }
+                        update.plain_lyrics = data
+                            .plain_lyrics
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut cache) = lyrics_cache().lock() {
+            cache.insert(track_key.clone(), update.clone());
+        }
+
+        let still_current = current_track_key()
+            .lock()
+            .map(|g| *g == track_key)
+            .unwrap_or(false);
+
+        if still_current {
+            let _ = app_handle.emit("lyrics-update", update);
+        }
+    });
 }
 
 #[derive(Clone, Serialize)]
@@ -360,6 +545,7 @@ pub fn run() {
             let app_handle = app.handle().clone();
             thread::spawn(move || loop {
                 let payload = poll_apple_music();
+                handle_track_lyrics(&app_handle, &payload);
                 if let Err(err) = app_handle.emit("music-update", payload) {
                     eprintln!("failed to emit music-update: {err}");
                 }

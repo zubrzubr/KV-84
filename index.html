@@ -32,6 +32,7 @@
             <button type="button" class="mode-btn" data-mode="WAVE">WAVE</button>
             <button type="button" class="mode-btn" data-mode="DOTS">DOTS</button>
           </div>
+          <button type="button" class="lyr-btn is-active" id="lyrics-toggle" title="Toggle synced lyrics" aria-pressed="true">LYR</button>
           <button type="button" class="theme-btn" id="theme-toggle" title="Toggle theme">OP-1</button>
           <button type="button" class="close-btn" id="close-btn" aria-label="Close">×</button>
         </div>
@@ -47,8 +48,14 @@
             </div>
             <div class="state-badges">
               <div class="perm-badge" id="perm-badge" hidden title="Grant Screen Recording permission in System Settings → Privacy & Security → Screen Recording for live audio FFT">NO REC</div>
+              <div class="lyrics-badge" id="no-lyrics-badge" hidden>NO LYRICS</div>
               <div class="state-badge" id="player-state">STOPPED</div>
             </div>
+          </div>
+
+          <div class="lyrics-bar" id="lyrics-bar" hidden>
+            <div class="lyric-line is-active" id="lyric-active"></div>
+            <div class="lyric-line is-next" id="lyric-next"></div>
           </div>
 
           <div class="canvas-wrap">

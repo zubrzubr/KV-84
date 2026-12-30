@@ -1163,14 +1163,17 @@ function setupUI() {
         ctx.stroke();
       } else if (state.mode === "DOTS") {
         const cellSize = w / BAR_COUNT;
-        const rows = Math.max(4, Math.min(18, Math.floor(h / cellSize)));
-        const radius = Math.max(1.2, Math.min(cellSize * 0.27, 6.5));
+        const rows = Math.max(6, Math.min(18, Math.floor(h / cellSize)));
+        const rowStep = Math.min(cellSize, h / rows);
+        const radius = Math.max(1.4, Math.min(cellSize * 0.28, rowStep * 0.34, 5.5));
+        const haloRadius = radius * 1.55;
+        const coreRadius = radius * 0.42;
         const hotThreshold = Math.max(1, rows - Math.max(2, Math.round(rows * 0.2)));
         const midThreshold = Math.max(1, Math.floor(rows * 0.28));
 
-        // Batch into 4 paths (unlit, bottom, mid, hot) instead of 500+ individual fill() calls
+        // 1. Unlit LED matrix sockets
         ctx.fillStyle = pal.secondary;
-        ctx.globalAlpha = 0.09;
+        ctx.globalAlpha = 0.11;
         ctx.beginPath();
         for (let i = 0; i < BAR_COUNT; i++) {
           const litRows = Math.round(state.bins[i] * rows);
@@ -1180,37 +1183,90 @@ function setupUI() {
           const cx = i * cellSize + cellSize * 0.5;
           for (let r = 0; r < rows; r++) {
             if (r < litRows || r === peakRow) continue;
-            const cy = h - (r * cellSize + cellSize * 0.5);
+            const cy = h - (r * rowStep + rowStep * 0.5);
             ctx.moveTo(cx + radius, cy);
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
           }
         }
         ctx.fill();
 
+        // 2. Soft phosphor halo behind all lit & peak LEDs (no shadowBlur needed)
+        ctx.fillStyle = pal.primary;
+        ctx.globalAlpha = 0.18;
+        ctx.beginPath();
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const litRows = Math.round(state.bins[i] * rows);
+          const peakRow = state.peaks[i] > 0.04
+            ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
+            : -1;
+          const cx = i * cellSize + cellSize * 0.5;
+          for (let r = 0; r < rows; r++) {
+            if (!(r < litRows || r === peakRow)) continue;
+            const cy = h - (r * rowStep + rowStep * 0.5);
+            ctx.moveTo(cx + haloRadius, cy);
+            ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+          }
+        }
+        ctx.fill();
+
+        // 3. Lit LED bodies in 3 color bands
         const bands: [number, number, string][] = [
           [0, midThreshold, pal.secondary],
           [midThreshold, hotThreshold, pal.mid],
           [hotThreshold, rows, pal.hot],
         ];
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 0.94;
         for (const [rMin, rMax, color] of bands) {
           ctx.fillStyle = color;
           ctx.beginPath();
           for (let i = 0; i < BAR_COUNT; i++) {
             const litRows = Math.round(state.bins[i] * rows);
-            const peakRow = state.peaks[i] > 0.04
-              ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
-              : -1;
             const cx = i * cellSize + cellSize * 0.5;
-            for (let r = rMin; r < rMax; r++) {
-              if (!(r < litRows || r === peakRow)) continue;
-              const cy = h - (r * cellSize + cellSize * 0.5);
+            for (let r = rMin; r < Math.min(rMax, litRows); r++) {
+              const cy = h - (r * rowStep + rowStep * 0.5);
               ctx.moveTo(cx + radius, cy);
               ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             }
           }
           ctx.fill();
         }
+
+        // 4. Distinct peak-hold LED caps
+        ctx.fillStyle = pal.hot;
+        ctx.globalAlpha = 0.98;
+        ctx.beginPath();
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const litRows = Math.round(state.bins[i] * rows);
+          const peakRow = state.peaks[i] > 0.04
+            ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
+            : -1;
+          if (peakRow >= litRows) {
+            const cx = i * cellSize + cellSize * 0.5;
+            const cy = h - (peakRow * rowStep + rowStep * 0.5);
+            ctx.moveTo(cx + radius * 1.05, cy);
+            ctx.arc(cx, cy, radius * 1.05, 0, Math.PI * 2);
+          }
+        }
+        ctx.fill();
+
+        // 5. Crisp bright diode core on lit & peak LEDs
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.32;
+        ctx.beginPath();
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const litRows = Math.round(state.bins[i] * rows);
+          const peakRow = state.peaks[i] > 0.04
+            ? Math.min(rows - 1, Math.max(0, Math.round(state.peaks[i] * rows) - 1))
+            : -1;
+          const cx = i * cellSize + cellSize * 0.5;
+          for (let r = 0; r < rows; r++) {
+            if (!(r < litRows || r === peakRow)) continue;
+            const cy = h - (r * rowStep + rowStep * 0.5);
+            ctx.moveTo(cx + coreRadius, cy);
+            ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+          }
+        }
+        ctx.fill();
         ctx.globalAlpha = 1;
       } else {
         if (!vuBgValid) rebuildVisualCaches();

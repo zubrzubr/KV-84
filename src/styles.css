@@ -556,6 +556,9 @@ body {
 }
 
 .db-readout {
+  flex-shrink: 0;
+  min-width: 96px;
+  text-align: right;
   font-size: 8.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
@@ -797,15 +800,20 @@ body {
   100% { opacity: 1; }
 }
 
-/* Spinning Micro Tape Reels in Tape Strip Mode */
+/* Spinning Micro Tape Reels (Header & Tape Strip Mode) */
+.header-reels,
 .strip-reels {
   display: flex;
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
   color: var(--led-primary);
-  opacity: 0.85;
+  opacity: 0.78;
   pointer-events: none;
+}
+
+.header-reels {
+  margin-right: 2px;
 }
 
 .reel-svg {
@@ -815,6 +823,7 @@ body {
   animation-play-state: paused;
 }
 
+.header-reels.is-playing .reel-svg,
 .strip-reels.is-playing .reel-svg {
   animation-play-state: running;
 }

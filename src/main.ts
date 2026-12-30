@@ -219,6 +219,7 @@ function setupUI() {
   const topBar = document.querySelector<HTMLElement>(".top-bar");
   const oledScreen = document.querySelector<HTMLElement>(".oled-screen");
   const tapeStrip = document.querySelector<HTMLElement>("#tape-strip");
+  const headerReelsEl = document.querySelector<HTMLElement>("#header-reels");
   const stripReelsEl = document.querySelector<HTMLElement>("#strip-reels");
   const stripTitleEl = document.querySelector<HTMLElement>("#strip-title");
   const stripArtistEl = document.querySelector<HTMLElement>("#strip-artist");
@@ -808,7 +809,9 @@ function setupUI() {
     const playGlyph = nextState === "playing" ? "❚❚" : "▶";
     if (playPauseBtn) playPauseBtn.textContent = playGlyph;
     if (stripPlayBtn) stripPlayBtn.textContent = playGlyph;
-    stripReelsEl?.classList.toggle("is-playing", nextState === "playing");
+    const isPlayingState = nextState === "playing";
+    headerReelsEl?.classList.toggle("is-playing", isPlayingState);
+    stripReelsEl?.classList.toggle("is-playing", isPlayingState);
     if (statusLed) {
       statusLed.classList.toggle("is-playing", nextState === "playing");
       statusLed.classList.toggle("is-paused", nextState === "paused");

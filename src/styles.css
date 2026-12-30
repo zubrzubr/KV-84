@@ -72,43 +72,6 @@ body {
   );
 }
 
-.chassis[data-theme="light"] {
-  --chassis-bg: linear-gradient(180deg, #ececec 0%, #dfdfdf 100%);
-  --chassis-border: #c8c8c8;
-  --chassis-text: #626266;
-  --chassis-text-strong: #1c1c1e;
-  --btn-bg: #dadada;
-  --btn-border: #c0c0c0;
-  --btn-text: #555558;
-  --btn-active-bg: #18181b;
-  --btn-active-text: #ff6b00;
-  --screen-bg: #09090b;
-  --screen-border: #1a1a1f;
-  --led-primary: #ff7b1c;
-  --led-secondary: #ff5500;
-  --led-hot: #ff4d1c;
-  --led-dim: rgba(255, 123, 28, 0.24);
-  --led-glow: rgba(255, 123, 28, 0.42);
-  --scanline-alpha: 0.1;
-  --reflection-alpha: 0.03;
-}
-
-.chassis[data-theme="silver"] {
-  --chassis-bg: linear-gradient(180deg, #dcd7cc 0%, #beb8ab 100%);
-  --chassis-border: #a6a093;
-  --chassis-text: #534f46;
-  --chassis-text-strong: #1d1b18;
-  --btn-bg: #cbc5b8;
-  --btn-border: #a8a295;
-  --btn-text: #46423a;
-  --btn-active-bg: #1c1a17;
-  --btn-active-text: #ff9f1c;
-  --screen-bg: radial-gradient(ellipse at 50% 48%, #15120d 0%, #0b0a08 68%, #060504 100%);
-  --screen-border: #2a2620;
-  --scanline-alpha: 0.16;
-  --reflection-alpha: 0.04;
-}
-
 .chassis[data-theme="olive"] {
   --chassis-bg: linear-gradient(180deg, #373d36 0%, #242923 100%);
   --chassis-border: #485046;
@@ -175,11 +138,6 @@ body {
   --btn-active-text: #fafafa;
 }
 
-.chassis[data-theme="light"]::before,
-.chassis[data-theme="silver"]::before {
-  opacity: 0.025;
-}
-
 /* Minimalist corner screws */
 .screw {
   position: absolute;
@@ -202,18 +160,6 @@ body {
   height: 1px;
   background: rgba(0, 0, 0, 0.65);
   transform: translateY(-50%) rotate(-30deg);
-}
-
-.chassis[data-theme="light"] .screw,
-.chassis[data-theme="silver"] .screw {
-  background: radial-gradient(circle at 35% 35%, #d6d6d8 0%, #a8a8ac 80%);
-  border-color: rgba(0, 0, 0, 0.18);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
-}
-
-.chassis[data-theme="light"] .screw::after,
-.chassis[data-theme="silver"] .screw::after {
-  background: rgba(0, 0, 0, 0.25);
 }
 
 .screw-tl { top: 6px; left: 6px; }
@@ -786,12 +732,6 @@ body {
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.chassis[data-theme="light"] .chassis-serial,
-.chassis[data-theme="silver"] .chassis-serial {
-  color: rgba(28, 28, 30, 0.44);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 /* CRT / VFD Power-On Warm-Up Animation */

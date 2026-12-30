@@ -6,14 +6,12 @@ import { isSfxEnabled, playSwitchClick, playTransportClick, setSfxEnabled } from
 
 type VisualizerMode = "BARS" | "WAVE" | "DOTS" | "VU";
 type PlayerState = "playing" | "paused" | "stopped";
-type ChassisThemeKey = "dark" | "light" | "silver" | "olive";
+type ChassisThemeKey = "dark" | "olive";
 type PhosphorPresetKey = "amber" | "green" | "blue" | "ruby" | "violet" | "mono";
 
-const CHASSIS_ORDER: ChassisThemeKey[] = ["dark", "light", "silver", "olive"];
+const CHASSIS_ORDER: ChassisThemeKey[] = ["dark", "olive"];
 const CHASSIS_LABELS: Record<ChassisThemeKey, string> = {
   dark: "DARK",
-  light: "OP-1",
-  silver: "70S",
   olive: "FIELD",
 };
 

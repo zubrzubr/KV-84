@@ -34,6 +34,7 @@
             <button type="button" class="mode-btn" data-mode="VU">VU</button>
           </div>
           <button type="button" class="lyr-btn is-active" id="lyrics-toggle" title="Toggle synced lyrics" aria-pressed="true">LYR</button>
+          <button type="button" class="sfx-btn" id="sfx-toggle" title="Toggle hardware click SFX" aria-pressed="false">SFX</button>
           <button type="button" class="phosphor-btn" id="phosphor-toggle" title="Cycle phosphor color preset">AMBER</button>
           <button type="button" class="theme-btn" id="theme-toggle" title="Toggle theme">OP-1</button>
           <button type="button" class="close-btn" id="close-btn" aria-label="Close">×</button>
@@ -61,8 +62,15 @@
               </div>
               <div class="perm-badge" id="perm-badge" hidden title="Grant Screen Recording permission in System Settings → Privacy & Security → Screen Recording for live audio FFT">NO REC</div>
               <div class="lyrics-badge" id="no-lyrics-badge" hidden>NO LYRICS</div>
-              <div class="state-badge" id="player-state">STOPPED</div>
+              <div class="state-badge" id="player-state" title="Double-click to preview Standby clock">STOPPED</div>
             </div>
+          </div>
+
+          <div class="standby-clock" id="standby-clock" aria-hidden="true">
+            <div class="clock-time" id="clock-time">
+              <span id="clock-hh">00</span><span class="clock-colon" id="clock-colon-1">:</span><span id="clock-mm">00</span><span class="clock-colon" id="clock-colon-2">:</span><span id="clock-ss">00</span>
+            </div>
+            <div class="clock-date" id="clock-date">STANDBY</div>
           </div>
 
           <div class="lyrics-bar" id="lyrics-bar" hidden>

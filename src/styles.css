@@ -257,6 +257,7 @@ body {
 .transport-btn,
 .mode-btn,
 .lyr-btn,
+.sfx-btn,
 .phosphor-btn,
 .theme-btn,
 .close-btn {
@@ -304,6 +305,7 @@ body {
 }
 
 .lyr-btn,
+.sfx-btn,
 .phosphor-btn,
 .theme-btn {
   padding: 4px 6px;
@@ -315,7 +317,8 @@ body {
   color: var(--btn-active-text);
 }
 
-.lyr-btn.is-active {
+.lyr-btn.is-active,
+.sfx-btn.is-active {
   background: var(--btn-active-bg);
   color: var(--btn-active-text);
 }
@@ -334,6 +337,7 @@ body {
 .transport-btn:hover,
 .mode-btn:hover,
 .lyr-btn:hover,
+.sfx-btn:hover,
 .phosphor-btn:hover,
 .theme-btn:hover,
 .close-btn:hover {
@@ -625,6 +629,68 @@ body {
     min-height: 84px;
     max-height: 170px;
   }
+}
+
+.oled-header,
+.lyrics-bar,
+.progress-row {
+  transition: opacity 0.45s ease;
+}
+
+.oled-screen.is-standby .oled-header,
+.oled-screen.is-standby .lyrics-bar,
+.oled-screen.is-standby .progress-row {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.standby-clock {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 16%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.oled-screen.is-standby .standby-clock {
+  opacity: 1;
+}
+
+.clock-time {
+  font-size: clamp(28px, 6vw, 48px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: var(--led-primary);
+  text-shadow:
+    0 0 12px var(--led-glow),
+    0 0 24px var(--led-dim);
+}
+
+.clock-colon {
+  transition: opacity 0.25s ease;
+}
+
+.clock-colon.is-dim {
+  opacity: 0.25;
+}
+
+.clock-date {
+  font-size: clamp(9px, 1.6vw, 12px);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--led-primary);
+  opacity: 0.65;
+  text-shadow: 0 0 8px var(--led-dim);
 }
 
 .state-badge {

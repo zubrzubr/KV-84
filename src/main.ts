@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isSfxEnabled, playSwitchClick, playTransportClick, setSfxEnabled } from "./sfx";
 
 type VisualizerMode = "BARS" | "WAVE" | "DOTS" | "VU";
 type PlayerState = "playing" | "paused" | "stopped";
@@ -117,6 +118,7 @@ interface ArtworkUpdate {
 }
 
 const BAR_COUNT = 32;
+const STANDBY_TIMEOUT_MS = 60_000;
 
 const state = {
   mode: "BARS" as VisualizerMode,
@@ -125,6 +127,9 @@ const state = {
   duration: 0,
   position: 0,
   lastUpdateMs: performance.now(),
+  idleSinceMs: performance.now(),
+  standby: false,
+  manualStandby: false,
   amplitude: 0,
   liveAudioActive: false,
   isScrubbing: false,
@@ -172,10 +177,17 @@ function stepSpringNeedle(needle: { pos: number; vel: number }, target: number, 
 
 function setupUI() {
   const chassis = document.querySelector<HTMLElement>(".chassis");
+  const oledScreen = document.querySelector<HTMLElement>(".oled-screen");
   const statusLed = document.querySelector<HTMLElement>("#status-led");
   const trackTitleEl = document.querySelector<HTMLElement>("#track-title");
   const trackArtistEl = document.querySelector<HTMLElement>("#track-artist");
   const playerStateEl = document.querySelector<HTMLElement>("#player-state");
+  const clockHhEl = document.querySelector<HTMLElement>("#clock-hh");
+  const clockMmEl = document.querySelector<HTMLElement>("#clock-mm");
+  const clockSsEl = document.querySelector<HTMLElement>("#clock-ss");
+  const clockColon1El = document.querySelector<HTMLElement>("#clock-colon-1");
+  const clockColon2El = document.querySelector<HTMLElement>("#clock-colon-2");
+  const clockDateEl = document.querySelector<HTMLElement>("#clock-date");
   const dbReadoutEl = document.querySelector<HTMLElement>("#db-readout");
   const clipDotEl = document.querySelector<HTMLElement>("#clip-dot");
   const permBadgeEl = document.querySelector<HTMLElement>("#perm-badge");
@@ -186,6 +198,7 @@ function setupUI() {
   const lyricNextEl = document.querySelector<HTMLElement>("#lyric-next");
   const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
+  const sfxToggleBtn = document.querySelector<HTMLButtonElement>("#sfx-toggle");
   const phosphorToggleBtn = document.querySelector<HTMLButtonElement>("#phosphor-toggle");
   const timeElapsedEl = document.querySelector<HTMLElement>("#time-elapsed");
   const timeDurationEl = document.querySelector<HTMLElement>("#time-duration");
@@ -263,15 +276,79 @@ function setupUI() {
 
   renderDitheredArtwork();
 
+  function setStandby(active: boolean) {
+    if (state.standby === active) return;
+    state.standby = active;
+    oledScreen?.classList.toggle("is-standby", active);
+  }
+
+  function wakeFromStandby() {
+    state.idleSinceMs = performance.now();
+    state.manualStandby = false;
+    setStandby(false);
+  }
+
+  let lastClockSec = -1;
+  function updateStandbyClock() {
+    const nowDate = new Date();
+    const sec = nowDate.getSeconds();
+    if (sec === lastClockSec) return;
+    lastClockSec = sec;
+
+    if (clockHhEl) clockHhEl.textContent = String(nowDate.getHours()).padStart(2, "0");
+    if (clockMmEl) clockMmEl.textContent = String(nowDate.getMinutes()).padStart(2, "0");
+    if (clockSsEl) clockSsEl.textContent = String(sec).padStart(2, "0");
+
+    const dimColon = sec % 2 === 1;
+    clockColon1El?.classList.toggle("is-dim", dimColon);
+    clockColon2El?.classList.toggle("is-dim", dimColon);
+
+    if (clockDateEl) {
+      clockDateEl.textContent = nowDate
+        .toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+        .replace(",", " •");
+    }
+  }
+
+  if (sfxToggleBtn) {
+    const enabled = isSfxEnabled();
+    sfxToggleBtn.classList.toggle("is-active", enabled);
+    sfxToggleBtn.setAttribute("aria-pressed", String(enabled));
+    sfxToggleBtn.addEventListener("click", () => {
+      const next = !isSfxEnabled();
+      setSfxEnabled(next);
+      sfxToggleBtn.classList.toggle("is-active", next);
+      sfxToggleBtn.setAttribute("aria-pressed", String(next));
+      if (next) playSwitchClick();
+    });
+  }
+
+  playerStateEl?.addEventListener("dblclick", () => {
+    playSwitchClick();
+    if (state.standby) {
+      wakeFromStandby();
+    } else {
+      state.manualStandby = true;
+      updateStandbyClock();
+      setStandby(true);
+    }
+  });
+
   prevBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
     invoke("music_prev").catch((err) => console.error("music_prev failed:", err));
   });
 
   playPauseBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
     invoke("music_play_pause").catch((err) => console.error("music_play_pause failed:", err));
   });
 
   nextBtn?.addEventListener("click", () => {
+    playTransportClick();
+    wakeFromStandby();
     invoke("music_next").catch((err) => console.error("music_next failed:", err));
   });
 
@@ -279,6 +356,7 @@ function setupUI() {
     btn.addEventListener("click", () => {
       const next = btn.dataset.mode as VisualizerMode | undefined;
       if (!next) return;
+      playSwitchClick();
       state.mode = next;
       modeButtons.forEach((b) => b.classList.toggle("is-active", b === btn));
     });
@@ -286,6 +364,7 @@ function setupUI() {
 
   themeToggle?.addEventListener("click", () => {
     if (!chassis) return;
+    playSwitchClick();
     const isLight = chassis.dataset.theme === "light";
     chassis.dataset.theme = isLight ? "dark" : "light";
     themeToggle.textContent = isLight ? "OP-1" : "DARK";
@@ -293,6 +372,7 @@ function setupUI() {
   });
 
   phosphorToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
     const idx = PHOSPHOR_ORDER.indexOf(state.phosphor);
     const next = PHOSPHOR_ORDER[(idx + 1) % PHOSPHOR_ORDER.length];
     state.phosphor = next;
@@ -352,6 +432,7 @@ function setupUI() {
   }
 
   lyricsToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
     state.lyricsEnabled = !state.lyricsEnabled;
     lyricsToggleBtn.classList.toggle("is-active", state.lyricsEnabled);
     lyricsToggleBtn.setAttribute("aria-pressed", String(state.lyricsEnabled));
@@ -429,8 +510,14 @@ function setupUI() {
   });
 
   function applyMusicUpdate(payload: MusicUpdate) {
+    const prevState = state.playerState;
     const nextState = normalizeState(payload.playerState);
     state.playerState = nextState;
+    if (nextState === "playing") {
+      wakeFromStandby();
+    } else if (prevState === "playing") {
+      state.idleSinceMs = performance.now();
+    }
     state.duration = payload.duration > 0 ? payload.duration : 0;
     if (!state.isScrubbing) {
       state.position = payload.position >= 0 ? payload.position : 0;
@@ -743,6 +830,17 @@ function setupUI() {
     const peakMax = Math.max(targetL, targetR);
     clipDotEl?.classList.toggle("is-clipping", peakMax >= 0.85);
 
+    if (isPlaying || (state.liveAudioActive && peakMax >= 0.06)) {
+      state.idleSinceMs = now;
+      if (!state.manualStandby) setStandby(false);
+    } else if (!state.standby && now - state.idleSinceMs >= STANDBY_TIMEOUT_MS) {
+      setStandby(true);
+    }
+
+    if (state.standby) {
+      updateStandbyClock();
+    }
+
     if (dbReadoutEl && now - lastDbUpdateMs >= 100) {
       lastDbUpdateMs = now;
       dbReadoutEl.textContent = `L:${formatDb(targetL)} R:${formatDb(targetR)}`;
@@ -757,7 +855,30 @@ function setupUI() {
       const pal = PHOSPHORS[state.phosphor];
       const vfdGrad = cachedGrad!;
 
-      if (state.mode === "BARS") {
+      if (state.standby) {
+        // Minimal flat breathing oscilloscope line underneath the standby clock
+        const baseY = h * 0.84;
+        const breathe = 0.5 + 0.5 * Math.sin(now * 0.0014);
+        const amp = 1.5 + breathe * Math.min(7, h * 0.05);
+        ctx.beginPath();
+        const steps = 48;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = t * w;
+          const env = Math.sin(t * Math.PI);
+          const y = baseY + Math.sin(t * Math.PI * 3 + now * 0.0022) * amp * env;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.14 + breathe * 0.12;
+        ctx.stroke();
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = 0.45 + breathe * 0.35;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (state.mode === "BARS") {
         const gap = 4;
         const barW = (w - gap * (BAR_COUNT - 1)) / BAR_COUNT;
         ctx.fillStyle = vfdGrad;

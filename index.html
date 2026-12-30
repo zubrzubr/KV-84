@@ -35,10 +35,27 @@
           </div>
           <button type="button" class="lyr-btn is-active" id="lyrics-toggle" title="Toggle synced lyrics" aria-pressed="true">LYR</button>
           <button type="button" class="list-btn" id="list-toggle" title="Toggle Apple Music playlists" aria-pressed="false">LIST</button>
-          <button type="button" class="sfx-btn" id="sfx-toggle" title="Toggle hardware click SFX" aria-pressed="false">SFX</button>
-          <button type="button" class="pin-btn" id="pin-toggle" title="Pin window always on top" aria-pressed="false">PIN</button>
-          <button type="button" class="phosphor-btn" id="phosphor-toggle" title="Cycle phosphor color preset">AMBER</button>
-          <button type="button" class="theme-btn" id="theme-toggle" title="Cycle chassis hardware theme">OP-1</button>
+          <div class="sys-wrap" id="sys-wrap">
+            <button type="button" class="sys-btn" id="sys-toggle" title="System settings (SFX, Pin, Phosphor, Chassis)" aria-expanded="false" aria-haspopup="true">SYS</button>
+            <div class="sys-popover" id="sys-popover" hidden role="dialog" aria-label="System settings">
+              <div class="sys-row">
+                <span class="sys-label">CLICK SFX</span>
+                <button type="button" class="sys-val-btn" id="sfx-toggle" title="Toggle hardware click SFX" aria-pressed="false">OFF</button>
+              </div>
+              <div class="sys-row">
+                <span class="sys-label">PIN TOP</span>
+                <button type="button" class="sys-val-btn" id="pin-toggle" title="Pin window always on top" aria-pressed="false">OFF</button>
+              </div>
+              <div class="sys-row">
+                <span class="sys-label">PHOSPHOR</span>
+                <button type="button" class="sys-val-btn is-accent" id="phosphor-toggle" title="Cycle phosphor color preset">AMBER</button>
+              </div>
+              <div class="sys-row">
+                <span class="sys-label">CHASSIS</span>
+                <button type="button" class="sys-val-btn" id="theme-toggle" title="Cycle chassis hardware theme">DARK</button>
+              </div>
+            </div>
+          </div>
           <button type="button" class="strip-btn" id="strip-toggle" title="Tape Strip mode (double-click top bar)">▬</button>
           <button type="button" class="close-btn" id="close-btn" title="Hide to menu bar (Cmd+Shift+K)" aria-label="Hide to menu bar">×</button>
         </div>

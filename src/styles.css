@@ -223,7 +223,7 @@ body {
 
 .top-bar {
   position: relative;
-  z-index: 1;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -313,10 +313,7 @@ body {
 .mode-btn,
 .lyr-btn,
 .list-btn,
-.sfx-btn,
-.pin-btn,
-.phosphor-btn,
-.theme-btn,
+.sys-btn,
 .strip-btn,
 .close-btn {
   font-family: var(--font-mono);
@@ -364,25 +361,16 @@ body {
 
 .lyr-btn,
 .list-btn,
-.sfx-btn,
-.pin-btn,
-.phosphor-btn,
-.theme-btn,
+.sys-btn,
 .strip-btn {
   padding: 4px 6px;
   border: 1px solid var(--btn-border);
   border-radius: 5px;
 }
 
-.phosphor-btn {
-  background: var(--btn-active-bg);
-  color: var(--btn-active-text);
-}
-
 .lyr-btn.is-active,
 .list-btn.is-active,
-.sfx-btn.is-active,
-.pin-btn.is-active {
+.sys-btn.is-active {
   background: var(--btn-active-bg);
   color: var(--btn-active-text);
 }
@@ -402,9 +390,7 @@ body {
 .mode-btn:hover,
 .lyr-btn:hover,
 .list-btn:hover,
-.sfx-btn:hover,
-.pin-btn:hover,
-.theme-btn:hover,
+.sys-btn:hover,
 .strip-btn:hover,
 .close-btn:hover {
   color: var(--chassis-text-strong);
@@ -413,11 +399,78 @@ body {
 .mode-btn.is-active:hover,
 .lyr-btn.is-active:hover,
 .list-btn.is-active:hover,
-.sfx-btn.is-active:hover,
-.pin-btn.is-active:hover,
-.phosphor-btn:hover {
+.sys-btn.is-active:hover {
   color: var(--btn-active-text);
   filter: brightness(1.15);
+}
+
+/* SYS Popover Menu */
+.sys-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sys-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 186px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #141311;
+  border: 1px solid var(--chassis-border);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 20;
+}
+
+.sys-popover[hidden] {
+  display: none;
+}
+
+.sys-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sys-label {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: #a8a29e;
+}
+
+.sys-val-btn {
+  min-width: 54px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--led-dim);
+  background: #0c0b0a;
+  color: #a8a29e;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, text-shadow 0.12s ease;
+}
+
+.sys-val-btn:hover {
+  color: var(--led-primary);
+  border-color: var(--led-primary);
+}
+
+.sys-val-btn.is-active,
+.sys-val-btn.is-accent {
+  color: var(--led-primary);
+  border-color: var(--led-primary);
+  text-shadow: 0 0 8px var(--led-dim);
 }
 
 .oled-bezel {

@@ -250,6 +250,9 @@ function setupUI() {
   const lyricUpcomingEl = document.querySelector<HTMLElement>("#lyric-upcoming");
   const lyricsToggleBtn = document.querySelector<HTMLButtonElement>("#lyrics-toggle");
   const listToggleBtn = document.querySelector<HTMLButtonElement>("#list-toggle");
+  const sysWrap = document.querySelector<HTMLElement>("#sys-wrap");
+  const sysToggleBtn = document.querySelector<HTMLButtonElement>("#sys-toggle");
+  const sysPopoverEl = document.querySelector<HTMLElement>("#sys-popover");
   const playlistDrawerEl = document.querySelector<HTMLElement>("#playlist-drawer");
   const playlistListEl = document.querySelector<HTMLElement>("#playlist-list");
   const shuffleToggleBtn = document.querySelector<HTMLButtonElement>("#shuffle-toggle");
@@ -371,14 +374,42 @@ function setupUI() {
     const enabled = isSfxEnabled();
     sfxToggleBtn.classList.toggle("is-active", enabled);
     sfxToggleBtn.setAttribute("aria-pressed", String(enabled));
+    sfxToggleBtn.textContent = enabled ? "ON" : "OFF";
     sfxToggleBtn.addEventListener("click", () => {
       const next = !isSfxEnabled();
       setSfxEnabled(next);
       sfxToggleBtn.classList.toggle("is-active", next);
       sfxToggleBtn.setAttribute("aria-pressed", String(next));
+      sfxToggleBtn.textContent = next ? "ON" : "OFF";
       if (next) playSwitchClick();
     });
   }
+
+  function setSysOpen(open: boolean) {
+    if (!sysPopoverEl) return;
+    sysPopoverEl.hidden = !open;
+    sysToggleBtn?.classList.toggle("is-active", open);
+    sysToggleBtn?.setAttribute("aria-expanded", String(open));
+  }
+
+  sysToggleBtn?.addEventListener("click", () => {
+    playSwitchClick();
+    const isOpen = sysPopoverEl ? !sysPopoverEl.hidden : false;
+    setSysOpen(!isOpen);
+  });
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!sysPopoverEl || sysPopoverEl.hidden) return;
+    if (sysWrap && !sysWrap.contains(e.target as Node)) {
+      setSysOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sysPopoverEl && !sysPopoverEl.hidden) {
+      setSysOpen(false);
+    }
+  });
 
   playerStateEl?.addEventListener("dblclick", () => {
     playSwitchClick();
@@ -617,6 +648,7 @@ function setupUI() {
     state.pinned = pinned;
     pinToggleBtn?.classList.toggle("is-active", pinned);
     pinToggleBtn?.setAttribute("aria-pressed", String(pinned));
+    if (pinToggleBtn) pinToggleBtn.textContent = pinned ? "ON" : "OFF";
     try {
       localStorage.setItem(PIN_STORAGE_KEY, String(pinned));
     } catch {
@@ -804,7 +836,11 @@ function setupUI() {
     if (stripTitleEl) stripTitleEl.textContent = displayTitle;
     if (stripArtistEl) stripArtistEl.textContent = displayArtist;
     if (playerStateEl) {
-      playerStateEl.textContent = nextState.toUpperCase();
+      const showBadge = nextState !== "playing";
+      playerStateEl.hidden = !showBadge;
+      if (showBadge) {
+        playerStateEl.textContent = nextState.toUpperCase();
+      }
     }
     const playGlyph = nextState === "playing" ? "❚❚" : "▶";
     if (playPauseBtn) playPauseBtn.textContent = playGlyph;

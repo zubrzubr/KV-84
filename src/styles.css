@@ -172,6 +172,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   height: 30px;
   padding: 0 4px 10px;
   flex-shrink: 0;
@@ -180,7 +181,9 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
@@ -193,6 +196,7 @@ body {
 }
 
 .status-led {
+  flex-shrink: 0;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -212,6 +216,8 @@ body {
 }
 
 .model-name {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -219,20 +225,30 @@ body {
 }
 
 .model-sub {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 9px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   opacity: 0.65;
+}
+
+@media (max-width: 640px) {
+  .model-sub {
+    display: none;
+  }
 }
 
 .controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .transport-group,
 .mode-group {
   display: flex;
+  flex-shrink: 0;
   border: 1px solid var(--btn-border);
   border-radius: 5px;
   overflow: hidden;
@@ -247,7 +263,9 @@ body {
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--btn-text);
   background: var(--btn-bg);
   border: none;
@@ -256,9 +274,9 @@ body {
 }
 
 .transport-btn {
-  padding: 4px 7px;
+  padding: 4px 6px;
   border-right: 1px solid var(--btn-border);
-  min-width: 24px;
+  min-width: 22px;
 }
 
 .transport-btn:last-child {
@@ -272,7 +290,7 @@ body {
 }
 
 .mode-btn {
-  padding: 4px 8px;
+  padding: 4px 6px;
   border-right: 1px solid var(--btn-border);
 }
 

@@ -2,6 +2,7 @@ const SFX_STORAGE_KEY = "kv84-sfx";
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+
 let sfxEnabled = (() => {
   try {
     return localStorage.getItem(SFX_STORAGE_KEY) === "true";

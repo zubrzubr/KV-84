@@ -11,6 +11,7 @@ permissions:
 jobs:
   release-macos:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +26,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -35,11 +36,12 @@ jobs:
 
       - uses: tauri-apps/tauri-action@v0
         env:
+          CI: "true"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: "KV-84 v__VERSION__"
-          releaseBody: "macOS release of KV-84."
+          releaseBody: "macOS (Apple Silicon) release of KV-84."
           releaseDraft: true
           prerelease: false
-          args: --target universal-apple-darwin
+          args: --target aarch64-apple-darwin

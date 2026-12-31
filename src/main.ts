@@ -4,8 +4,17 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isSfxEnabled, playSwitchClick, playTransportClick, setSfxEnabled } from "./sfx";
 
+import {
+  findActiveLyricIndex,
+  formatDb,
+  formatTime,
+  normalizeState,
+  stepSpringNeedle,
+  type LyricLine,
+  type PlayerState,
+} from "./utils";
+
 type VisualizerMode = "BARS" | "WAVE" | "DOTS" | "VU";
-type PlayerState = "playing" | "paused" | "stopped";
 type ChassisThemeKey = "dark" | "olive";
 type PhosphorPresetKey = "amber" | "green" | "blue" | "ruby" | "violet" | "mono";
 
@@ -131,11 +140,6 @@ interface SpectrumPayload {
   bands: number[];
 }
 
-interface LyricLine {
-  time: number;
-  text: string;
-}
-
 interface LyricsUpdate {
   trackKey: string;
   lines: LyricLine[];
@@ -182,35 +186,6 @@ const state = {
   vuRight: { pos: 0, vel: 0 },
   artworkImg: null as HTMLImageElement | null,
 };
-
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00";
-  const total = Math.floor(seconds);
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function normalizeState(raw: string): PlayerState {
-  const s = raw.toLowerCase();
-  if (s === "playing" || s === "paused" || s === "stopped") return s;
-  return "stopped";
-}
-
-function formatDb(level: number): string {
-  if (level <= 0.012) return "-∞";
-  const db = Math.min(3.0, Math.max(-36.0, 20 * Math.log10(level / 0.76)));
-  const sign = db >= 0 ? "+" : "";
-  return `${sign}${db.toFixed(1)}`;
-}
-
-function stepSpringNeedle(needle: { pos: number; vel: number }, target: number, dt: number) {
-  const stiffness = 195;
-  const damping = 16;
-  const accel = stiffness * (target - needle.pos) - damping * needle.vel;
-  needle.vel += accel * dt;
-  needle.pos = Math.min(1.06, Math.max(0, needle.pos + needle.vel * dt));
-}
 
 function setupUI() {
   const chassis = document.querySelector<HTMLElement>(".chassis");
@@ -521,14 +496,7 @@ function setupUI() {
       return;
     }
 
-    let activeIdx = -1;
-    for (let i = 0; i < state.lyricsLines.length; i++) {
-      if (state.lyricsLines[i].time <= currentPos + 0.15) {
-        activeIdx = i;
-      } else {
-        break;
-      }
-    }
+    const activeIdx = findActiveLyricIndex(state.lyricsLines, currentPos);
 
     if (!force && activeIdx === state.lastLyricIndex) return;
     state.lastLyricIndex = activeIdx;

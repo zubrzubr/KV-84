@@ -897,3 +897,66 @@ pub fn run() {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_f64_lossy_handles_valid_comma_and_invalid_inputs() {
+        assert_eq!(parse_f64_lossy("123.45"), 123.45);
+        assert_eq!(parse_f64_lossy(" 42,5 "), 42.5);
+        assert_eq!(parse_f64_lossy("-1.0"), 0.0);
+        assert_eq!(parse_f64_lossy("missing value"), 0.0);
+        assert_eq!(parse_f64_lossy("NaN"), 0.0);
+    }
+
+    #[test]
+    fn parse_lrc_parses_sorted_and_multi_timestamp_lines() {
+        let raw = "[ar:Artist]\n[ti:Track]\n[01:05.50][00:10.00]Chorus\n[00:02.25]Intro\n[00:05.00]\n";
+        let lines = parse_lrc(raw);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].text, "Intro");
+        assert!((lines[0].time - 2.25).abs() < 1e-6);
+        assert_eq!(lines[1].text, "Chorus");
+        assert!((lines[1].time - 10.0).abs() < 1e-6);
+        assert_eq!(lines[2].text, "Chorus");
+        assert!((lines[2].time - 65.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn url_encode_encodes_spaces_and_utf8() {
+        assert_eq!(url_encode("Hello World"), "Hello%20World");
+        assert_eq!(url_encode("A&B?C"), "A%26B%3FC");
+        assert_eq!(url_encode("Кино"), "%D0%9A%D0%B8%D0%BD%D0%BE");
+    }
+
+    #[test]
+    fn base64_encode_matches_rfc4648() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn audio_callbacks_handle_null_and_sanitize_samples() {
+        kv84_on_audio_samples(std::ptr::null(), 16, 48_000.0);
+        let samples = [0.25f32, f32::NAN, -0.5f32];
+        kv84_on_audio_samples(samples.as_ptr(), samples.len() as i32, 44_100.0);
+        kv84_on_capture_status(1);
+        assert!(audio_engine().capturing.load(Ordering::Relaxed));
+        kv84_on_capture_status(0);
+        assert!(!audio_engine().capturing.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn tray_icon_builds_18x18_rgba_buffer() {
+        let icon = build_tray_icon();
+        assert_eq!(icon.width(), 18);
+        assert_eq!(icon.height(), 18);
+        assert_eq!(icon.rgba().len(), 18 * 18 * 4);
+        assert!(icon.rgba().iter().any(|&b| b == 255));
+    }
+}

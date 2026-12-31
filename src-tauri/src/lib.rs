@@ -359,7 +359,7 @@ fn handle_track_lyrics(app: &tauri::AppHandle, music: &MusicUpdate) {
 
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(6))
-            .user_agent("kv-84/0.1.0")
+            .user_agent("kv-84/0.0.1")
             .build();
 
         if let Ok(client) = client {

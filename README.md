@@ -21,6 +21,15 @@ A macOS retro audio visualizer and Apple Music monitor built with **Tauri v2**, 
   - `PIN` toggle for Always on Top, hide-to-tray close button (`×`), and macOS menu bar tray controls.
   - Global shortcuts: `Cmd+Shift+K` (Show/Hide), `Cmd+Shift+Space` (Play/Pause), `Cmd+Shift+Left` / `Cmd+Shift+Right` (Previous/Next track).
 
+## Installation (macOS)
+
+1. Download the `.dmg` from [GitHub Releases](../../releases) and drag `kv-84.app` into `/Applications`.
+2. Because the build is unsigned, macOS Gatekeeper may show `"kv-84" is damaged and can't be opened` on first launch. Clear the browser quarantine flag in Terminal:
+
+```sh
+xattr -cr /Applications/kv-84.app
+```
+
 ## macOS Permissions
 
 - **Screen Recording** (*System Settings -> Privacy & Security -> Screen Recording*): Required for live `ScreenCaptureKit` system audio capture. Falls back gracefully if not granted.

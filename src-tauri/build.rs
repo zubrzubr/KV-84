@@ -10,10 +10,18 @@ fn main() {
         let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
         let lib_path = out_dir.join("libAudioCapture.a");
         let module_cache = out_dir.join("swift-module-cache");
+        let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "aarch64".to_string());
+        let swift_target = if target_arch == "x86_64" {
+            "x86_64-apple-macosx13.0"
+        } else {
+            "arm64-apple-macosx13.0"
+        };
 
         let status = Command::new("swiftc")
             .args([
                 "-O",
+                "-target",
+                swift_target,
                 "-parse-as-library",
                 "-emit-library",
                 "-static",

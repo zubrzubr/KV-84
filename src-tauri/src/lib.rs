@@ -284,6 +284,9 @@ fn spawn_artwork_fetch(app: &tauri::AppHandle, track_key: String) {
     thread::spawn(move || {
         let data_url = extract_artwork_data_url();
         if let Ok(mut cache) = artwork_cache().lock() {
+            if cache.len() >= 50 {
+                cache.clear();
+            }
             cache.insert(track_key.clone(), data_url.clone());
         }
         let still_current = current_track_key()
@@ -388,6 +391,9 @@ fn handle_track_lyrics(app: &tauri::AppHandle, music: &MusicUpdate) {
         }
 
         if let Ok(mut cache) = lyrics_cache().lock() {
+            if cache.len() >= 100 {
+                cache.clear();
+            }
             cache.insert(track_key.clone(), update.clone());
         }
 
@@ -670,12 +676,16 @@ fn spawn_fft_loop() {
         let mut fft_buf = vec![Complex::new(0.0f32, 0.0f32); FFT_SIZE];
         let mut smoothed = [0.0f32; BAND_COUNT];
         let half_bins = FFT_SIZE / 2;
+        let mut sent_idle_zero = false;
+        let mut last_permission_denied = false;
 
         loop {
             let active = engine.capturing.load(Ordering::Relaxed);
             let permission_denied = engine.permission_denied.load(Ordering::Relaxed);
 
             if active {
+                sent_idle_zero = false;
+                last_permission_denied = permission_denied;
                 let sample_rate = if let Ok(guard) = engine.ring.lock() {
                     let pos = guard.write_pos;
                     for i in 0..FFT_SIZE {
@@ -719,11 +729,22 @@ fn spawn_fft_loop() {
                     }
                 }
             } else {
+                let mut any_non_zero = false;
                 for b in 0..BAND_COUNT {
                     smoothed[b] *= 0.85;
                     if smoothed[b] < 0.002 {
                         smoothed[b] = 0.0;
+                    } else {
+                        any_non_zero = true;
                     }
+                }
+                if !any_non_zero && sent_idle_zero && permission_denied == last_permission_denied {
+                    thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
+                if !any_non_zero {
+                    sent_idle_zero = true;
+                    last_permission_denied = permission_denied;
                 }
             }
 
@@ -771,6 +792,12 @@ fn toggle_main_window(app: &tauri::AppHandle) {
         } else {
             let _ = win.show();
             let _ = win.set_focus();
+            let app_handle = app.clone();
+            thread::spawn(move || {
+                let payload = poll_apple_music();
+                handle_track_lyrics(&app_handle, &payload);
+                let _ = app_handle.emit("music-update", payload);
+            });
         }
     }
 }
@@ -868,10 +895,17 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             thread::spawn(move || loop {
-                let payload = poll_apple_music();
-                handle_track_lyrics(&app_handle, &payload);
-                if let Err(err) = app_handle.emit("music-update", payload) {
-                    eprintln!("failed to emit music-update: {err}");
+                let is_visible = app_handle
+                    .get_webview_window("main")
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(true);
+
+                if is_visible {
+                    let payload = poll_apple_music();
+                    handle_track_lyrics(&app_handle, &payload);
+                    if let Err(err) = app_handle.emit("music-update", payload) {
+                        eprintln!("failed to emit music-update: {err}");
+                    }
                 }
                 thread::sleep(Duration::from_secs(1));
             });
